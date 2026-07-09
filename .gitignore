@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.vite/
+coverage/
+.test-build/
+*.log
+*.tgz
+.env*
+!.env.example
+certs/
+.tmp/
+.appdata/
+.localappdata/
+.pnpm-store/

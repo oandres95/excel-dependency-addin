@@ -1,0 +1,17 @@
+allowBuilds:
+  '@azure/msal-node-extensions': true
+  '@azure/msal-node-runtime': true
+  '@microsoft/m365agentstoolkit-cli': true
+  esbuild: true
+  keytar: true
+overrides:
+  '@microsoft/app-manifest>strip-bom': 4.0.0
+  office-addin-manifest>uuid: 8.3.2
+minimumReleaseAgeExclude:
+  - office-addin-cli@2.0.10
+  - office-addin-debugging@6.1.2
+  - office-addin-dev-certs@2.0.10
+  - office-addin-dev-settings@3.1.2
+  - office-addin-manifest@2.1.6
+  - office-addin-node-debugger@1.0.10
+  - office-addin-usage-data@2.1.1

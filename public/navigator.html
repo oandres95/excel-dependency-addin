@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dependency Navigator</title>
+    <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+      }
+
+      body {
+        margin: 0;
+        color: #111827;
+        background: #f7f8fa;
+        font-family:
+          Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 13px;
+      }
+
+      .window {
+        display: grid;
+        height: 100%;
+        grid-template-rows: auto 1fr auto;
+        border: 1px solid #aab4c3;
+        background: #ffffff;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        border-bottom: 1px solid #d4dae4;
+        background: #eef1f5;
+        padding: 8px 10px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 680;
+        letter-spacing: 0;
+      }
+
+      .close-button,
+      .nav-button {
+        min-height: 30px;
+        border: 1px solid #bcc6d4;
+        border-radius: 4px;
+        background: #ffffff;
+        color: #111827;
+        cursor: pointer;
+        font: inherit;
+        padding: 0 10px;
+      }
+
+      .close-button {
+        border-color: #cf4f57;
+        background: #d84b55;
+        color: #ffffff;
+        font-weight: 700;
+      }
+
+      .content {
+        min-height: 0;
+        padding: 8px;
+      }
+
+      .table-wrap {
+        height: 100%;
+        overflow: auto;
+        border: 1px solid #cfd6e1;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        table-layout: fixed;
+      }
+
+      th,
+      td {
+        border-bottom: 1px solid #e2e6ee;
+        padding: 6px 8px;
+        text-align: left;
+        vertical-align: top;
+      }
+
+      th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        background: #f4f6f9;
+        font-weight: 680;
+      }
+
+      td {
+        overflow-wrap: anywhere;
+      }
+
+      tr {
+        cursor: pointer;
+      }
+
+      tr.active td {
+        background: #0b74d1;
+        color: #ffffff;
+      }
+
+      tr.root td {
+        font-weight: 700;
+      }
+
+      tr.formula td,
+      tr.function td,
+      tr.group td {
+        font-weight: 640;
+      }
+
+      .info-highlight {
+        border-radius: 2px;
+        background: #ff33cc;
+        color: #111827;
+        font-weight: 700;
+        padding: 0 2px;
+      }
+
+      tr.active .info-highlight {
+        background: #ff33cc;
+        color: #111827;
+      }
+
+      .element-cell {
+        white-space: nowrap;
+      }
+
+      .tree-label {
+        display: inline-flex;
+        min-width: 0;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .tree-toggle {
+        width: 17px;
+        height: 17px;
+        border: 1px solid #aeb8c6;
+        border-radius: 2px;
+        background: #ffffff;
+        color: #111827;
+        cursor: pointer;
+        font: inherit;
+        line-height: 14px;
+        padding: 0;
+      }
+
+      .tree-spacer {
+        display: inline-block;
+        width: 17px;
+        height: 17px;
+      }
+
+      .row-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        border-top: 1px solid #d4dae4;
+        padding: 8px;
+      }
+
+      .button-row {
+        display: flex;
+        gap: 6px;
+      }
+
+      .status {
+        min-width: 0;
+        overflow: hidden;
+        color: #526070;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="window">
+      <header>
+        <h1 id="title">Dependency Navigator</h1>
+        <button id="closeButton" class="close-button">x</button>
+      </header>
+      <section class="content">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th style="width: 32%">Element</th>
+                <th style="width: 34%">Info</th>
+                <th style="width: 14%">Value</th>
+                <th style="width: 20%">Location</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <footer>
+        <div class="button-row">
+          <button id="previousButton" class="nav-button">Previous</button>
+          <button id="nextButton" class="nav-button">Next</button>
+          <button id="goButton" class="nav-button">Go</button>
+        </div>
+        <div id="status" class="status">Ready</div>
+      </footer>
+    </main>
+
+    <script>
+      const storageKey = "dependencyExplorer.navigator";
+      let payload = null;
+      let activeIndex = 0;
+      const collapsedRows = new Set();
+
+      const rowsElement = document.getElementById("rows");
+      const titleElement = document.getElementById("title");
+      const statusElement = document.getElementById("status");
+
+      document.getElementById("previousButton").addEventListener("click", () => move(-1));
+      document.getElementById("nextButton").addEventListener("click", () => move(1));
+      document.getElementById("goButton").addEventListener("click", () => goToActive());
+      document.getElementById("closeButton").addEventListener("click", () => closeNavigator());
+
+      window.addEventListener("message", (event) => {
+        applyMessage(event.data);
+      });
+
+      window.addEventListener("beforeunload", () => {
+        send({ type: "close" });
+      });
+
+      window.addEventListener("pagehide", () => {
+        send({ type: "close" });
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          move(1);
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          move(-1);
+        } else if (event.key === "ArrowRight") {
+          event.preventDefault();
+          expandActive();
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          collapseActive();
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          goToActive();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          closeNavigator();
+        }
+      });
+
+      function loadInitialPayload() {
+        const raw = localStorage.getItem(storageKey);
+        if (!raw) {
+          renderEmpty();
+          return;
+        }
+
+        try {
+          setPayload(JSON.parse(raw));
+        } catch {
+          renderEmpty();
+        }
+      }
+
+      function applyMessage(data) {
+        let parsed = data;
+        if (typeof data === "string") {
+          try {
+            parsed = JSON.parse(data);
+          } catch {
+            return;
+          }
+        }
+
+        if (parsed && parsed.type === "payload") {
+          setPayload(parsed.payload);
+        }
+      }
+
+      function setPayload(nextPayload) {
+        payload = normalizePayload(nextPayload);
+        collapsedRows.clear();
+        for (const row of payload.rows) {
+          if (row.hasChildren && !row.defaultExpanded) {
+            collapsedRows.add(row.id);
+          }
+        }
+        activeIndex = 0;
+        render();
+      }
+
+      function normalizePayload(nextPayload) {
+        if (Array.isArray(nextPayload?.rows) && nextPayload.rows.length > 0) {
+          return nextPayload;
+        }
+
+        const nodes = Array.isArray(nextPayload?.nodes) ? nextPayload.nodes : [];
+        return {
+          ...nextPayload,
+          rows: nodes.map((node, index) => ({
+            id: `node:${index}:${node.id}`,
+            kind: node.isRoot ? "root" : "cell",
+            level: node.isRoot ? 0 : 1,
+            label: node.isRoot ? node.address : node.address,
+            info: node.formula || node.type,
+            value: node.value,
+            location: `${node.worksheet}!${node.address}`,
+            nodeId: node.id,
+            highlight: [{ worksheet: node.worksheet, address: node.address }]
+          }))
+        };
+      }
+
+      function renderEmpty() {
+        rowsElement.innerHTML = '<tr><td colspan="4">No dependency data.</td></tr>';
+        statusElement.textContent = "No data";
+      }
+
+      function render() {
+        const modeLabel =
+          payload.mode === "dependents" ? "Dependents" : payload.mode === "precedents" ? "Precedents" : "Graph";
+        titleElement.textContent = `${modeLabel} Navigator`;
+        const rows = getVisibleRows();
+        activeIndex = Math.min(activeIndex, Math.max(0, rows.length - 1));
+        const active = rows[activeIndex];
+
+        rowsElement.innerHTML = rows
+          .map(
+            (row, index) => `
+              <tr data-index="${index}" class="${index === activeIndex ? "active" : ""} ${escapeHtml(row.kind)}">
+                <td class="element-cell">${renderElement(row)}</td>
+                <td>${renderInfo(row.info, active)}</td>
+                <td>${escapeHtml(row.value)}</td>
+                <td>${escapeHtml(row.location)}</td>
+              </tr>
+            `
+          )
+          .join("");
+
+        for (const toggle of rowsElement.querySelectorAll("[data-toggle-row]")) {
+          toggle.addEventListener("click", (event) => {
+            event.stopPropagation();
+            const rowId = toggle.getAttribute("data-toggle-row");
+            toggleRow(rowId);
+          });
+        }
+
+        for (const row of rowsElement.querySelectorAll("tr[data-index]")) {
+          row.addEventListener("click", () => {
+            activeIndex = Number(row.dataset.index);
+            render();
+            goToActive();
+          });
+        }
+
+        statusElement.textContent = active ? `${activeIndex + 1}/${rows.length} ${active.location || active.label}` : "No rows";
+        rowsElement.querySelector(".active")?.scrollIntoView({ block: "nearest" });
+      }
+
+      function toggleRow(rowId) {
+        if (!rowId) {
+          return;
+        }
+
+        if (collapsedRows.has(rowId)) {
+          collapsedRows.delete(rowId);
+        } else {
+          collapsedRows.add(rowId);
+        }
+        render();
+      }
+
+      function renderElement(row) {
+        const indent = Math.max(0, Number(row.level) || 0) * 18;
+        const toggle = row.hasChildren
+          ? `<button class="tree-toggle" data-toggle-row="${escapeHtml(row.id)}" title="Open or close">${collapsedRows.has(row.id) ? "+" : "-"}</button>`
+          : '<span class="tree-spacer"></span>';
+        return `<span class="tree-label" style="padding-left: ${indent}px">${toggle}<span class="row-label">${escapeHtml(row.label)}</span></span>`;
+      }
+
+      function renderInfo(value, active) {
+        const text = String(value ?? "");
+        if (!text || !active) {
+          return escapeHtml(text);
+        }
+
+        const matches = findInfoMatches(text, getActiveInfoContext(active));
+        if (matches.length === 0) {
+          return escapeHtml(text);
+        }
+
+        let html = "";
+        let cursor = 0;
+        for (const match of matches) {
+          html += escapeHtml(text.slice(cursor, match.start));
+          html += `<mark class="info-highlight">${escapeHtml(text.slice(match.start, match.end))}</mark>`;
+          cursor = match.end;
+        }
+        html += escapeHtml(text.slice(cursor));
+        return html;
+      }
+
+      function getActiveInfoContext(active) {
+        const exactTerms = [];
+        const cellAddresses = [];
+        addReferenceTerm(exactTerms, cellAddresses, active.label);
+        addReferenceTerm(exactTerms, cellAddresses, locationReference(active.location));
+
+        for (const target of active.highlight || []) {
+          addReferenceTerm(exactTerms, cellAddresses, target.address);
+        }
+
+        return {
+          exactTerms: [...new Set(exactTerms)].sort((a, b) => b.length - a.length),
+          cellAddresses: [...new Set(cellAddresses)]
+        };
+      }
+
+      function addReferenceTerm(exactTerms, cellAddresses, value) {
+        const text = String(value ?? "").trim();
+        if (!text || text.startsWith("No direct ")) {
+          return;
+        }
+
+        if (isCellAddress(text)) {
+          cellAddresses.push(normalizeCellAddress(text));
+          exactTerms.push(normalizeReferenceText(text));
+          return;
+        }
+
+        if (isRangeAddress(text) || isStructuredReference(text)) {
+          exactTerms.push(normalizeReferenceText(text));
+          return;
+        }
+
+        const reference = locationReference(text);
+        if (reference && reference !== text) {
+          addReferenceTerm(exactTerms, cellAddresses, reference);
+        }
+      }
+
+      function locationReference(value) {
+        const text = String(value ?? "").trim();
+        if (!text.includes("!")) {
+          return text;
+        }
+
+        return text.slice(text.lastIndexOf("!") + 1).replace(/^'+|'+$/g, "");
+      }
+
+      function findInfoMatches(text, context) {
+        const matches = [];
+        const lowerText = text.toLowerCase();
+
+        for (const term of context.exactTerms) {
+          const lowerTerm = term.toLowerCase();
+          let index = lowerText.indexOf(lowerTerm);
+
+          while (index >= 0) {
+            const end = index + term.length;
+            if (isInfoTokenMatch(text, index, end, term) && !matches.some((match) => index < match.end && end > match.start)) {
+              matches.push({ start: index, end });
+            }
+            index = lowerText.indexOf(lowerTerm, index + Math.max(1, term.length));
+          }
+        }
+
+        for (const match of findEquivalentReferenceMatches(text, context.exactTerms)) {
+          if (!matches.some((existing) => match.start < existing.end && match.end > existing.start)) {
+            matches.push(match);
+          }
+        }
+
+        for (const match of findContainingRangeMatches(text, context.cellAddresses)) {
+          if (!matches.some((existing) => match.start < existing.end && match.end > existing.start)) {
+            matches.push(match);
+          }
+        }
+
+        return matches.sort((a, b) => a.start - b.start);
+      }
+
+      function findEquivalentReferenceMatches(text, exactTerms) {
+        if (exactTerms.length === 0) {
+          return [];
+        }
+
+        const normalizedTerms = new Set(exactTerms.map((term) => normalizeReferenceText(term).toUpperCase()));
+        const matches = [];
+        const referencePattern = /\$?[A-Z]{1,3}\$?\d{1,7}(?:\s*:\s*\$?[A-Z]{1,3}\$?\d{1,7})?/gi;
+        for (const match of text.matchAll(referencePattern)) {
+          const start = match.index;
+          const raw = match[0];
+          const end = start + raw.length;
+          if (
+            normalizedTerms.has(normalizeReferenceText(raw).toUpperCase()) &&
+            isInfoTokenMatch(text, start, end, raw)
+          ) {
+            matches.push({ start, end });
+          }
+        }
+        return matches;
+      }
+
+      function findContainingRangeMatches(text, cellAddresses) {
+        if (cellAddresses.length === 0) {
+          return [];
+        }
+
+        const matches = [];
+        const rangePattern = /\$?[A-Z]{1,3}\$?\d{1,7}\s*:\s*\$?[A-Z]{1,3}\$?\d{1,7}/gi;
+        for (const match of text.matchAll(rangePattern)) {
+          const start = match.index;
+          const raw = match[0];
+          const end = start + raw.length;
+          if (
+            isInfoTokenMatch(text, start, end, raw) &&
+            cellAddresses.some((cellAddress) => rangeContainsCell(raw, cellAddress))
+          ) {
+            matches.push({ start, end });
+          }
+        }
+        return matches;
+      }
+
+      function isInfoTokenMatch(text, start, end, term) {
+        if (!/^[A-Za-z_\\]?[A-Za-z0-9_.\\$]+$/.test(term)) {
+          return true;
+        }
+
+        return !isIdentifierChar(text[start - 1]) && !isIdentifierChar(text[end]);
+      }
+
+      function isIdentifierChar(value) {
+        return typeof value === "string" && /[A-Za-z0-9_.$]/.test(value);
+      }
+
+      function normalizeReferenceText(value) {
+        return String(value ?? "").replace(/\$/g, "").replace(/\s+/g, "");
+      }
+
+      function isCellAddress(value) {
+        return /^\$?[A-Z]{1,3}\$?\d{1,7}$/i.test(String(value ?? "").trim());
+      }
+
+      function isRangeAddress(value) {
+        return /^\$?[A-Z]{1,3}\$?\d{1,7}\s*:\s*\$?[A-Z]{1,3}\$?\d{1,7}$/i.test(String(value ?? "").trim());
+      }
+
+      function isStructuredReference(value) {
+        const text = String(value ?? "").trim();
+        return text.includes("[") && text.includes("]");
+      }
+
+      function normalizeCellAddress(value) {
+        return String(value ?? "").replace(/\$/g, "").trim().toUpperCase();
+      }
+
+      function rangeContainsCell(range, cellAddress) {
+        const parts = normalizeReferenceText(range).toUpperCase().split(":");
+        if (parts.length !== 2) {
+          return false;
+        }
+
+        const start = parseCellAddress(parts[0]);
+        const end = parseCellAddress(parts[1]);
+        const cell = parseCellAddress(cellAddress);
+        if (!start || !end || !cell) {
+          return false;
+        }
+
+        const minColumn = Math.min(start.column, end.column);
+        const maxColumn = Math.max(start.column, end.column);
+        const minRow = Math.min(start.row, end.row);
+        const maxRow = Math.max(start.row, end.row);
+        return cell.column >= minColumn && cell.column <= maxColumn && cell.row >= minRow && cell.row <= maxRow;
+      }
+
+      function parseCellAddress(value) {
+        const match = /^\$?([A-Z]{1,3})\$?(\d{1,7})$/i.exec(String(value ?? "").trim());
+        if (!match) {
+          return null;
+        }
+
+        return {
+          column: columnToNumber(match[1]),
+          row: Number(match[2])
+        };
+      }
+
+      function columnToNumber(column) {
+        let value = 0;
+        for (const char of column.toUpperCase()) {
+          value = value * 26 + char.charCodeAt(0) - 64;
+        }
+        return value;
+      }
+
+      function getVisibleRows() {
+        if (!payload?.rows) {
+          return [];
+        }
+
+        const rowMap = new Map(payload.rows.map((row) => [row.id, row]));
+        return payload.rows.filter((row) => {
+          let parentId = row.parentId;
+          while (parentId) {
+            if (collapsedRows.has(parentId)) {
+              return false;
+            }
+            parentId = rowMap.get(parentId)?.parentId;
+          }
+          return true;
+        });
+      }
+
+      function move(delta) {
+        const rows = getVisibleRows();
+        if (!payload || rows.length === 0) {
+          return;
+        }
+
+        activeIndex = (activeIndex + delta + rows.length) % rows.length;
+        render();
+        goToActive();
+      }
+
+      function expandActive() {
+        const active = getVisibleRows()[activeIndex];
+        if (!active?.hasChildren) {
+          return;
+        }
+
+        collapsedRows.delete(active.id);
+        render();
+      }
+
+      function collapseActive() {
+        const rows = getVisibleRows();
+        const active = rows[activeIndex];
+        if (!active) {
+          return;
+        }
+
+        if (active.hasChildren && !collapsedRows.has(active.id)) {
+          collapsedRows.add(active.id);
+          render();
+          return;
+        }
+
+        if (active.parentId) {
+          const parentIndex = rows.findIndex((row) => row.id === active.parentId);
+          if (parentIndex >= 0) {
+            activeIndex = parentIndex;
+            render();
+          }
+        }
+      }
+
+      function goToActive() {
+        const active = getVisibleRows()[activeIndex];
+        if (!active) {
+          return;
+        }
+
+        send({ type: "navigate", rowId: active.id, nodeId: active.nodeId });
+      }
+
+      function closeNavigator() {
+        send({ type: "close" });
+        window.setTimeout(() => {
+          window.close();
+        }, 50);
+      }
+
+      function send(message) {
+        const serialized = JSON.stringify(message);
+        if (window.Office?.context?.ui?.messageParent) {
+          Office.context.ui.messageParent(serialized);
+          return;
+        }
+        window.opener?.postMessage(serialized, window.location.origin);
+      }
+
+      function escapeHtml(value) {
+        return String(value ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#039;");
+      }
+
+      loadInitialPayload();
+
+      if (window.Office?.onReady) {
+        Office.onReady().then(() => {
+          Office.context.ui.addHandlerAsync(Office.EventType.DialogParentMessageReceived, (args) => {
+            applyMessage(args.message);
+          });
+          send({ type: "ready" });
+        });
+      }
+    </script>
+  </body>
+</html>

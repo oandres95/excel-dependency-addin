@@ -1,0 +1,35 @@
+{
+  "actions": [
+    {
+      "id": "TracePrecedents",
+      "type": "ExecuteFunction",
+      "name": "Trace precedents"
+    },
+    {
+      "id": "TraceDependents",
+      "type": "ExecuteFunction",
+      "name": "Trace dependents"
+    }
+  ],
+  "shortcuts": [
+    {
+      "action": "TracePrecedents",
+      "key": {
+        "default": "Ctrl+W",
+        "windows": "Ctrl+W",
+        "mac": "Ctrl+W",
+        "web": "Ctrl+Alt+W"
+      }
+    },
+    {
+      "action": "TraceDependents",
+      "key": {
+        "default": "Ctrl+Shift+W",
+        "windows": "Ctrl+Shift+W",
+        "mac": "Ctrl+Shift+W",
+        "web": "Ctrl+Alt+Shift+W"
+      }
+    }
+  ]
+}
+

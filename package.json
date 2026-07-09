@@ -1,0 +1,29 @@
+{
+  "name": "excel-dependency-addin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local-first Excel Office.js add-in for formula dependency analysis.",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "serve-dist": "node scripts/serve-dist.mjs",
+    "build": "tsc --noEmit && vite build",
+    "build:pages": "tsc --noEmit && vite build --base=./",
+    "preview": "vite preview --host localhost --port 3000",
+    "test": "tsc -p tsconfig.test.json && node scripts/prepare-test-build.mjs && node scripts/run-tests.mjs",
+    "typecheck": "tsc --noEmit",
+    "validate-manifest": "office-addin-manifest validate manifest.xml",
+    "validate-manifest:production": "office-addin-manifest validate manifest.production.xml",
+    "sideload": "office-addin-debugging start manifest.xml desktop --app excel --no-debug",
+    "stop": "office-addin-debugging stop manifest.xml"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/office-js": "^1.0.599",
+    "office-addin-debugging": "^6.1.2",
+    "office-addin-dev-certs": "^2.0.10",
+    "office-addin-manifest": "^2.1.6",
+    "typescript": "^5.6.3",
+    "vite": "^6.0.5"
+  }
+}
