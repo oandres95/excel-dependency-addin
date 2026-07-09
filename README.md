@@ -106,7 +106,9 @@ For GitHub Pages builds, use:
 npm run build:pages
 ```
 
-The included GitHub Actions workflow builds `dist/` and deploys it to GitHub Pages from the `main` branch. The production manifest can then be sideloaded or centrally deployed by Microsoft 365 admins.
+The included GitHub Actions workflow can build `dist/` and deploy it to GitHub Pages when manually triggered.
+
+GitHub Pages support for private repositories depends on the GitHub account/organization plan. If private Pages is unavailable, keep this source repo private and publish only the compiled `dist/` output to a separate public Pages repo, or deploy the static files to an approved company hosting service. The production manifest can then be sideloaded or centrally deployed by Microsoft 365 admins.
 
 ## Development checks
 
