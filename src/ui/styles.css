@@ -110,7 +110,7 @@ button:disabled {
 
 .action-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
   padding: 10px;
 }
@@ -139,7 +139,7 @@ button:disabled {
 
 .shortcut-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 8px;
   align-items: end;
 }
@@ -248,6 +248,37 @@ button:disabled {
 .cycle-block {
   border-color: #d596a0;
   background: #fff5f6;
+}
+
+.source-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.source-detail-grid div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.source-detail-grid span {
+  color: #5d6876;
+  font-size: 11px;
+  font-weight: 680;
+  text-transform: uppercase;
+}
+
+.source-detail-grid strong {
+  overflow-wrap: anywhere;
+  color: #17202a;
+  font-size: 13px;
+}
+
+.source-go-button {
+  margin-top: 8px;
 }
 
 .table-wrap {

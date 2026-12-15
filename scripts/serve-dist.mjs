@@ -5,9 +5,10 @@ import { homedir } from "node:os";
 
 const projectRoot = process.cwd();
 const distRoot = join(projectRoot, "dist");
+const publicRoot = join(projectRoot, "public");
 const sourceAssetsRoot = join(projectRoot, "assets");
 const certRoot = join(homedir(), ".office-addin-dev-certs");
-const host = "127.0.0.1";
+const host = "localhost";
 const port = 3000;
 
 const mimeTypes = new Map([
@@ -51,6 +52,11 @@ function resolveFilePath(requestedPath) {
   const distPath = safeJoin(distRoot, cleanPath);
   if (distPath && existsSync(distPath)) {
     return distPath;
+  }
+
+  const publicPath = safeJoin(publicRoot, cleanPath);
+  if (publicPath && existsSync(publicPath)) {
+    return publicPath;
   }
 
   if (cleanPath.startsWith("/assets/")) {

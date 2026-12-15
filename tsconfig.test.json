@@ -14,8 +14,8 @@
     "src/dependency-engine/**/*.ts",
     "src/formula-parser/**/*.ts",
     "src/graph/**/*.ts",
+    "src/pivot-source/**/*.ts",
     "src/reference-resolver/**/*.ts",
     "src/types/**/*.ts"
   ]
 }
-

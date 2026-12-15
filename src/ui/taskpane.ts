@@ -1,7 +1,14 @@
-import { DependencyAnalysisEngine } from "../dependency-engine";
+import { DependencyAnalysisEngine, resolveLookupFunctionResult } from "../dependency-engine";
 import { ExcelFormulaParser, parseFormulaExpression } from "../formula-parser";
 import { OfficeWorkbookProvider, SampleWorkbookProvider } from "../office";
-import { expandRangeToCells, isRangeAddress, normalizeRangeAddress, splitQualifiedReference } from "../reference-resolver/address";
+import { resolvePivotSource, type PivotQuerySummary, type PivotSourceResolution, type PivotTableSourceTable } from "../pivot-source";
+import {
+  expandRangeToCells,
+  isAddressInRange,
+  isRangeAddress,
+  normalizeRangeAddress,
+  splitQualifiedReference
+} from "../reference-resolver/address";
 import type {
   DependencyEdge,
   DependencyGraphJSON,
@@ -18,8 +25,10 @@ import "./styles.css";
 
 const TRACE_PRECEDENTS_ACTION = "TracePrecedents";
 const TRACE_DEPENDENTS_ACTION = "TraceDependents";
+const EXPLORE_PIVOT_SOURCE_ACTION = "ExplorePivotSource";
 const DEFAULT_PRECEDENTS_SHORTCUT = "Ctrl+W";
 const DEFAULT_DEPENDENTS_SHORTCUT = "Ctrl+Shift+W";
+const DEFAULT_PIVOT_SOURCE_SHORTCUT = "";
 const HIGHLIGHT_COLOR = "#FF33CC";
 
 type DependencyRunMode = "precedents" | "dependents";
@@ -38,10 +47,17 @@ type NavigatorRowKind =
   | "empty";
 
 interface OfficeActionsApi {
-  associate?: (actionId: string, actionFunction: () => void | Promise<void | string | undefined>) => void;
+  associate?: (
+    actionId: string,
+    actionFunction: (event?: OfficeActionEvent) => void | Promise<void | string | undefined>
+  ) => void;
   getShortcuts?: () => Promise<Record<string, string | null>>;
   replaceShortcuts?: (shortcuts: Record<string, string | null>) => Promise<void>;
   areShortcutsInUse?: (shortcuts: string[]) => Promise<Array<{ shortcut: string; inUse: boolean }>>;
+}
+
+interface OfficeActionEvent {
+  completed?: () => void;
 }
 
 interface NavigatorPayload {
@@ -113,6 +129,17 @@ interface ActiveHighlight extends HighlightTarget {
   fillColor: string | null;
 }
 
+interface PivotSourceInspection {
+  selectedCell: string;
+  pivotName: string;
+  pivotWorksheet: string;
+  pivotRangeAddress: string;
+  dataSourceType: string;
+  dataSourceString: string;
+  tables: PivotTableSourceTable[];
+  warning?: string;
+}
+
 let resolveAppReady: (app: TaskpaneApp) => void = () => undefined;
 let rejectAppReady: (error: unknown) => void = () => undefined;
 const appReady = new Promise<TaskpaneApp>((resolve, reject) => {
@@ -144,6 +171,7 @@ class TaskpaneApp {
     this.engine = new DependencyAnalysisEngine(provider, { maxRangeCells: 10_000 });
     await this.refreshSnapshot();
     await this.registerSelectionWatcher();
+    await this.ensureDefaultShortcuts();
     await this.loadShortcuts();
   }
 
@@ -189,6 +217,7 @@ class TaskpaneApp {
         <section class="action-row" aria-label="Dependency actions">
           <button id="precedentsButton" class="primary-button">Precedents</button>
           <button id="dependentsButton" class="primary-button">Dependents</button>
+          <button id="pivotSourceButton" class="secondary-button">Pivot Source</button>
           <button id="graphButton" class="secondary-button">Full Graph</button>
           <button id="navigatorButton" class="secondary-button" disabled>Navigator</button>
           <button id="exportButton" class="secondary-button" disabled>Export JSON</button>
@@ -208,6 +237,10 @@ class TaskpaneApp {
               <span>Dependents</span>
               <input id="dependentsShortcutInput" value="${DEFAULT_DEPENDENTS_SHORTCUT}" spellcheck="false" />
             </label>
+            <label class="field">
+              <span>Pivot Source</span>
+              <input id="pivotSourceShortcutInput" value="Use button" spellcheck="false" disabled />
+            </label>
             <button id="saveShortcutsButton" class="primary-button">Save</button>
           </div>
           <div id="shortcutStatus" class="shortcut-status"></div>
@@ -226,6 +259,7 @@ class TaskpaneApp {
     this.getElement("selectionButton").addEventListener("click", () => void this.useSelection());
     this.getElement("precedentsButton").addEventListener("click", () => void this.run("precedents"));
     this.getElement("dependentsButton").addEventListener("click", () => void this.run("dependents"));
+    this.getElement("pivotSourceButton").addEventListener("click", () => void this.explorePivotSourceSelection());
     this.getElement("graphButton").addEventListener("click", () => void this.run("graph"));
     this.getElement("navigatorButton").addEventListener("click", () => void this.openNavigator());
     this.getElement("exportButton").addEventListener("click", () => this.exportGraph());
@@ -373,6 +407,52 @@ class TaskpaneApp {
     }
   }
 
+  async explorePivotSourceSelection(): Promise<void> {
+    if (!(await isExcelHost())) {
+      this.setStatus("Pivot source exploration is available in Excel.", true);
+      return;
+    }
+
+    this.disableActions(true);
+    this.setStatus("Inspecting PivotTable source...");
+
+    try {
+      await this.clearHighlight();
+      await this.syncSelectionFromExcel(false);
+      const inspection = await inspectSelectedPivotSource();
+      const queries = await loadWorkbookQueries();
+      const resolution = withDefaultPivotWorksheet(
+        resolvePivotSource(inspection.dataSourceType, inspection.dataSourceString, inspection.tables, queries),
+        inspection.pivotWorksheet
+      );
+
+      this.renderPivotSource(inspection, resolution);
+      if (resolution.target) {
+        await this.navigateToTargets(
+          [{ worksheet: resolution.target.worksheet, address: resolution.target.address }],
+          resolution.target.label
+        );
+      }
+
+      this.setStatus(
+        resolution.target
+          ? `Pivot source found: ${resolution.sourceLabel}.`
+          : `Pivot source inspected: ${resolution.sourceLabel}.`
+      );
+    } catch (error) {
+      this.currentGraph = null;
+      this.lastNavigatorPayload = null;
+      this.navigatorButton.disabled = true;
+      this.exportButton.disabled = true;
+      this.results.innerHTML = `<section class="result-block"><h2>Pivot Source</h2><p class="empty">${escapeHtml(
+        errorToMessage(error)
+      )}</p></section>`;
+      this.setStatus(errorToMessage(error), true);
+    } finally {
+      this.disableActions(false);
+    }
+  }
+
   private renderSnapshotSummary(snapshot: WorkbookSnapshot): void {
     const formulaCount = snapshot.worksheets.reduce(
       (count, worksheet) => count + worksheet.cells.filter((cell) => cell.type === "formula").length,
@@ -420,7 +500,95 @@ class TaskpaneApp {
     `;
   }
 
+  private renderPivotSource(inspection: PivotSourceInspection, resolution: PivotSourceResolution): void {
+    this.currentGraph = null;
+    this.lastNavigatorPayload = null;
+    this.navigatorButton.disabled = true;
+    this.exportButton.disabled = true;
+
+    const target = resolution.target;
+    const queryRows = resolution.relatedQueries
+      .map(
+        (query) => `
+          <tr>
+            <td>${escapeHtml(query.name)}</td>
+            <td>${escapeHtml(query.loadedTo ?? "")}</td>
+            <td>${escapeHtml(query.loadedToDataModel ? "Yes" : "No")}</td>
+            <td>${escapeHtml(query.rowsLoadedCount === undefined ? "" : String(query.rowsLoadedCount))}</td>
+            <td>${escapeHtml(query.refreshDate ?? "")}</td>
+            <td>${escapeHtml(query.error ?? "")}</td>
+          </tr>
+        `
+      )
+      .join("");
+
+    this.results.innerHTML = `
+      <section class="result-block">
+        <h2>Pivot Source</h2>
+        <div class="mini-summary">
+          ${metric("Pivot", inspection.pivotName)}
+          ${metric("Source Type", resolution.kind)}
+          ${metric("Excel Type", inspection.dataSourceType || "Unknown")}
+          ${metric("Selected", inspection.selectedCell)}
+          ${metric("Source", resolution.sourceLabel)}
+        </div>
+      </section>
+
+      <section class="result-block">
+        <h2>Source Details</h2>
+        <div class="source-detail-grid">
+          <div><span>Pivot location</span><strong>${escapeHtml(`${inspection.pivotWorksheet}!${inspection.pivotRangeAddress}`)}</strong></div>
+          <div><span>Raw source</span><strong>${escapeHtml(inspection.dataSourceString || "(not exposed)")}</strong></div>
+          ${
+            target
+              ? `<div><span>Resolved source</span><strong>${escapeHtml(formatTargetLocation(target))}</strong></div>`
+              : `<div><span>Resolved source</span><strong>Not available through Excel APIs</strong></div>`
+          }
+        </div>
+        ${inspection.warning ? `<p class="empty">${escapeHtml(inspection.warning)}</p>` : ""}
+        <ul>${resolution.messages.map((message) => `<li>${escapeHtml(message)}</li>`).join("")}</ul>
+        ${
+          target
+            ? `<button class="go-button source-go-button" data-go-to-target-worksheet="${escapeHtml(
+                target.worksheet
+              )}" data-go-to-target-address="${escapeHtml(target.address)}" data-go-to-target-label="${escapeHtml(
+                target.label
+              )}">Go to source</button>`
+            : ""
+        }
+      </section>
+
+      ${
+        resolution.relatedQueries.length > 0
+          ? `<section class="result-block">
+              <h2>Power Query Clues</h2>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Name</th><th>Loaded To</th><th>Data Model</th><th>Rows</th><th>Refresh</th><th>Error</th></tr>
+                  </thead>
+                  <tbody>${queryRows}</tbody>
+                </table>
+              </div>
+            </section>`
+          : ""
+      }
+    `;
+  }
+
   private async handleResultClick(event: MouseEvent): Promise<void> {
+    const sourceTarget =
+      event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("[data-go-to-target-worksheet]") : null;
+    if (sourceTarget) {
+      const worksheet = sourceTarget.dataset.goToTargetWorksheet;
+      const address = sourceTarget.dataset.goToTargetAddress;
+      const label = sourceTarget.dataset.goToTargetLabel ?? "source";
+      if (worksheet && address) {
+        await this.navigateToTargets([{ worksheet, address }], label);
+      }
+      return;
+    }
+
     const target = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>("[data-go-to-node]") : null;
     const nodeId = target?.dataset.goToNode;
     if (!nodeId || !this.currentGraph) {
@@ -676,12 +844,27 @@ class TaskpaneApp {
 
       this.precedentsShortcutInput.value = precedentsShortcut ?? DEFAULT_PRECEDENTS_SHORTCUT;
       this.dependentsShortcutInput.value = dependentsShortcut ?? DEFAULT_DEPENDENTS_SHORTCUT;
+      this.pivotSourceShortcutInput.value = "Use button";
       this.shortcutStatus.textContent =
         precedentsShortcut === null || dependentsShortcut === null
           ? "One shortcut is in conflict. Save another key or choose this add-in if Excel asks."
           : "Active shortcuts loaded.";
     } catch (error) {
       this.shortcutStatus.textContent = errorToMessage(error);
+    }
+  }
+
+  private async ensureDefaultShortcuts(): Promise<void> {
+    const actions = getOfficeActions();
+    if (!actions?.replaceShortcuts) {
+      return;
+    }
+
+    try {
+      await actions.replaceShortcuts({ [TRACE_PRECEDENTS_ACTION]: DEFAULT_PRECEDENTS_SHORTCUT });
+      await actions.replaceShortcuts({ [TRACE_DEPENDENTS_ACTION]: DEFAULT_DEPENDENTS_SHORTCUT });
+    } catch (error) {
+      this.shortcutStatus.textContent = `Could not reset shortcuts automatically: ${errorToMessage(error)}`;
     }
   }
 
@@ -694,32 +877,47 @@ class TaskpaneApp {
 
     const precedentsShortcut = normalizeShortcutText(this.precedentsShortcutInput.value);
     const dependentsShortcut = normalizeShortcutText(this.dependentsShortcutInput.value);
+    const shortcutRequests = [
+      { action: TRACE_PRECEDENTS_ACTION, label: "Precedents", shortcut: precedentsShortcut },
+      { action: TRACE_DEPENDENTS_ACTION, label: "Dependents", shortcut: dependentsShortcut }
+    ];
 
-    if (!isValidShortcut(precedentsShortcut) || !isValidShortcut(dependentsShortcut)) {
-      this.shortcutStatus.textContent = "Use a shortcut like Ctrl+W or Ctrl+Shift+W.";
+    const invalidShortcut = shortcutRequests.find((request) => !isValidShortcut(request.shortcut));
+    if (invalidShortcut) {
+      this.shortcutStatus.textContent = `${invalidShortcut.label}: use a shortcut like Ctrl+E.`;
+      return;
+    }
+
+    const duplicateShortcut = findDuplicateShortcut(shortcutRequests.map((request) => request.shortcut));
+    if (duplicateShortcut) {
+      this.shortcutStatus.textContent = `${duplicateShortcut} is assigned more than once. Use different shortcuts.`;
       return;
     }
 
     this.precedentsShortcutInput.value = precedentsShortcut;
     this.dependentsShortcutInput.value = dependentsShortcut;
+    this.pivotSourceShortcutInput.value = "Use button";
     this.shortcutStatus.textContent = "Saving shortcuts...";
 
-    try {
-      await actions.replaceShortcuts({
-        [TRACE_PRECEDENTS_ACTION]: precedentsShortcut,
-        [TRACE_DEPENDENTS_ACTION]: dependentsShortcut
-      });
+    const savedLabels: string[] = [];
+    const failures: string[] = [];
 
-      const conflicts = actions.areShortcutsInUse
-        ? (await actions.areShortcutsInUse([precedentsShortcut, dependentsShortcut])).filter((item) => item.inUse)
-        : [];
-      this.shortcutStatus.textContent =
-        conflicts.length > 0
-          ? "Saved. If Excel asks about a conflict, choose Dependency Explorer."
-          : "Shortcuts saved.";
-    } catch (error) {
-      this.shortcutStatus.textContent = errorToMessage(error);
+    for (const request of shortcutRequests) {
+      try {
+        await actions.replaceShortcuts({ [request.action]: request.shortcut });
+        savedLabels.push(request.label);
+      } catch (error) {
+        failures.push(formatShortcutSaveFailure(request.label, request.shortcut, error));
+      }
     }
+
+    if (failures.length > 0) {
+      const prefix = savedLabels.length > 0 ? `Saved ${savedLabels.join(", ")}. ` : "";
+      this.shortcutStatus.textContent = `${prefix}${failures.join(" ")}`;
+      return;
+    }
+
+    this.shortcutStatus.textContent = "Shortcuts saved.";
   }
 
   private async resetShortcuts(): Promise<void> {
@@ -727,19 +925,27 @@ class TaskpaneApp {
     if (!actions?.replaceShortcuts) {
       this.precedentsShortcutInput.value = DEFAULT_PRECEDENTS_SHORTCUT;
       this.dependentsShortcutInput.value = DEFAULT_DEPENDENTS_SHORTCUT;
+      this.pivotSourceShortcutInput.value = "Use button";
       return;
     }
 
-    try {
-      await actions.replaceShortcuts({
-        [TRACE_PRECEDENTS_ACTION]: null,
-        [TRACE_DEPENDENTS_ACTION]: null
-      });
-      await this.loadShortcuts();
-      this.shortcutStatus.textContent = "Shortcuts reset.";
-    } catch (error) {
-      this.shortcutStatus.textContent = errorToMessage(error);
+    const resetRequests = [
+      { action: TRACE_PRECEDENTS_ACTION, label: "Precedents" },
+      { action: TRACE_DEPENDENTS_ACTION, label: "Dependents" }
+    ];
+    const failures: string[] = [];
+
+    for (const request of resetRequests) {
+      try {
+        await actions.replaceShortcuts({ [request.action]: null });
+      } catch (error) {
+        failures.push(`${request.label}: ${errorToMessage(error)}`);
+      }
     }
+
+    await this.loadShortcuts();
+    this.shortcutStatus.textContent =
+      failures.length > 0 ? `Reset what Excel accepted. ${failures.join(" ")}` : "Shortcuts reset.";
   }
 
   private recordShortcut(event: KeyboardEvent): void {
@@ -770,7 +976,14 @@ class TaskpaneApp {
   }
 
   private disableActions(disabled: boolean): void {
-    for (const id of ["refreshButton", "selectionButton", "precedentsButton", "dependentsButton", "graphButton"]) {
+    for (const id of [
+      "refreshButton",
+      "selectionButton",
+      "precedentsButton",
+      "dependentsButton",
+      "pivotSourceButton",
+      "graphButton"
+    ]) {
       (this.getElement(id) as HTMLButtonElement).disabled = disabled;
     }
   }
@@ -799,6 +1012,10 @@ class TaskpaneApp {
 
   private get dependentsShortcutInput(): HTMLInputElement {
     return this.getElement("dependentsShortcutInput") as HTMLInputElement;
+  }
+
+  private get pivotSourceShortcutInput(): HTMLInputElement {
+    return this.getElement("pivotSourceShortcutInput") as HTMLInputElement;
   }
 
   private get shortcutStatus(): HTMLElement {
@@ -1083,6 +1300,7 @@ function createFunctionNavigatorRows(
       formulaModel.formula,
       formulaModel.references,
       groups,
+      node.worksheet,
       level + 1,
       usedGroupIds,
       context,
@@ -1091,6 +1309,11 @@ function createFunctionNavigatorRows(
     const functionTargets = dedupeHighlightTargets(
       argumentRows.filter((row) => row.kind === "argument").flatMap((row) => row.highlight)
     );
+    const lookupResult = resolveLookupFunctionResult(call, formulaModel.references, groups, node.worksheet);
+    const semanticTargets = lookupResult
+      ? lookupResult.targets.map((target) => ({ worksheet: target.worksheet, address: target.address }))
+      : null;
+    const navigationTargets = semanticTargets ?? functionTargets;
     const functionId = `function:${context.nextRowIndex++}:${callIndex}:${node.id}:${call.name}`;
 
     rows.push({
@@ -1099,10 +1322,10 @@ function createFunctionNavigatorRows(
       level,
       label: call.name,
       info: call.raw,
-      value: formatValue(node.value),
-      location: formatTargetsLocation(functionTargets),
+      value: formatValue(node.value ?? lookupResult?.value),
+      location: formatTargetsLocation(navigationTargets),
       parentId,
-      highlight: functionTargets
+      highlight: navigationTargets
     });
 
     for (const row of argumentRows) {
@@ -1118,6 +1341,7 @@ function createFunctionArgumentRows(
   formula: string,
   references: FormulaReference[],
   groups: NavigatorGroup[],
+  currentWorksheet: string,
   level: number,
   usedGroupIds: Set<string>,
   context: NavigatorBuildContext,
@@ -1146,7 +1370,7 @@ function createFunctionArgumentRows(
 
     const expression = parseFormulaExpression(formula, references, argument.startIndex, argument.endIndex);
     if (expression && shouldRenderExpressionTree(expression)) {
-      appendExpressionRows(rows, expression, groups, argumentId, level + 1, context, path);
+      appendExpressionRows(rows, expression, references, groups, currentWorksheet, argumentId, level + 1, context, path);
     } else if (shouldRenderFunctionArgumentChildren(call.name, argumentGroups)) {
       appendFunctionArgumentChildren(rows, call.name, argumentGroups, argumentId, level + 1, context, path);
     } else {
@@ -1201,7 +1425,9 @@ function appendFunctionArgumentChildren(
 function appendExpressionRows(
   rows: NavigatorRow[],
   expression: FormulaExpressionNode,
+  references: FormulaReference[],
   groups: NavigatorGroup[],
+  currentWorksheet: string,
   parentId: string,
   level: number,
   context: NavigatorBuildContext,
@@ -1213,7 +1439,7 @@ function appendExpressionRows(
   }
 
   if (expression.kind === "function") {
-    appendExpressionFunctionRows(rows, expression, groups, parentId, level, context, path);
+    appendExpressionFunctionRows(rows, expression, references, groups, currentWorksheet, parentId, level, context, path);
     return;
   }
 
@@ -1233,26 +1459,34 @@ function appendExpressionRows(
 
   if (expression.kind === "operator") {
     for (const operand of expression.operands) {
-      appendExpressionRows(rows, operand, groups, rowId, level + 1, context, path);
+      appendExpressionRows(rows, operand, references, groups, currentWorksheet, rowId, level + 1, context, path);
     }
     return;
   }
 
   if (expression.kind === "parentheses") {
-    appendExpressionRows(rows, expression.expression, groups, rowId, level + 1, context, path);
+    appendExpressionRows(rows, expression.expression, references, groups, currentWorksheet, rowId, level + 1, context, path);
   }
 }
 
 function appendExpressionFunctionRows(
   rows: NavigatorRow[],
   expression: Extract<FormulaExpressionNode, { kind: "function" }>,
+  references: FormulaReference[],
   groups: NavigatorGroup[],
+  currentWorksheet: string,
   parentId: string,
   level: number,
   context: NavigatorBuildContext,
   path: Set<string>
 ): void {
   const highlight = expressionHighlightTargets(expression, groups);
+  const expressionCall = expressionToFunctionCall(expression);
+  const lookupResult = resolveLookupFunctionResult(expressionCall, references, groups, currentWorksheet);
+  const semanticTargets = lookupResult
+    ? lookupResult.targets.map((target) => ({ worksheet: target.worksheet, address: target.address }))
+    : null;
+  const navigationTargets = semanticTargets ?? highlight;
   const functionId = `expression:${context.nextRowIndex++}:function:${expression.startIndex}:${expression.name}`;
   rows.push({
     id: functionId,
@@ -1260,10 +1494,10 @@ function appendExpressionFunctionRows(
     level,
     label: expression.name,
     info: expression.raw,
-    value: "",
-    location: formatTargetsLocation(highlight),
+    value: formatValue(lookupResult?.value),
+    location: formatTargetsLocation(navigationTargets),
     parentId,
-    highlight
+    highlight: navigationTargets
   });
 
   expression.arguments.forEach((argument, argumentIndex) => {
@@ -1283,7 +1517,7 @@ function appendExpressionFunctionRows(
     });
 
     if (shouldRenderExpressionTree(argument)) {
-      appendExpressionRows(rows, argument, groups, argumentId, level + 2, context, path);
+      appendExpressionRows(rows, argument, references, groups, currentWorksheet, argumentId, level + 2, context, path);
     } else if (shouldRenderFunctionArgumentChildren(expression.name, argumentGroups)) {
       appendFunctionArgumentChildren(rows, expression.name, argumentGroups, argumentId, level + 2, context, path);
     } else {
@@ -1335,6 +1569,21 @@ function appendExpressionReferenceRows(
       highlight: group.highlight
     });
   }
+}
+
+function expressionToFunctionCall(expression: Extract<FormulaExpressionNode, { kind: "function" }>): FormulaFunctionCall {
+  return {
+    name: expression.name,
+    raw: expression.raw,
+    startIndex: expression.startIndex,
+    endIndex: expression.endIndex,
+    arguments: expression.arguments.map((argument, index) => ({
+      index,
+      raw: argument.raw,
+      startIndex: argument.startIndex,
+      endIndex: argument.endIndex
+    }))
+  };
 }
 
 function appendGroupRows(
@@ -1927,6 +2176,150 @@ function renderCycles(cycles: string[]): string {
   `;
 }
 
+async function inspectSelectedPivotSource(): Promise<PivotSourceInspection> {
+  return Excel.run(async (context) => {
+    const workbook = context.workbook;
+    const selectedRange = workbook.getSelectedRange();
+    const activeWorksheet = workbook.worksheets.getActiveWorksheet();
+    const pivotTables = activeWorksheet.pivotTables;
+    const tables = workbook.tables;
+
+    selectedRange.load("address");
+    activeWorksheet.load("name");
+    pivotTables.load("items/name");
+    tables.load("items/name");
+    await context.sync();
+
+    const pivotRequests = pivotTables.items.map((pivotTable) => {
+      const range = pivotTable.layout.getRange();
+      range.load("address");
+      return { pivotTable, range };
+    });
+
+    const tableRequests = tables.items.map((table) => {
+      const range = table.getRange();
+      range.load("address");
+      table.load("name");
+      table.worksheet.load("name");
+      return { table, range };
+    });
+
+    await context.sync();
+
+    const selectedSplit = splitQualifiedReference(selectedRange.address);
+    const selectedWorksheet = selectedSplit.worksheet ?? activeWorksheet.name;
+    const selectedCell = firstCellAddress(selectedSplit.reference);
+    const selectedPivot = pivotRequests.find((request) => {
+      const pivotSplit = splitQualifiedReference(request.range.address);
+      const pivotWorksheet = pivotSplit.worksheet ?? activeWorksheet.name;
+      return sameWorksheetName(selectedWorksheet, pivotWorksheet) && isAddressInRange(selectedCell, pivotSplit.reference);
+    });
+
+    if (!selectedPivot) {
+      throw new Error("No PivotTable found at the selected cell.");
+    }
+
+    let dataSourceType = "Unknown";
+    let dataSourceString = "";
+    let warning: string | undefined;
+    const pivotApi = selectedPivot.pivotTable as unknown as {
+      getDataSourceType?: () => OfficeExtension.ClientResult<string>;
+      getDataSourceString?: () => OfficeExtension.ClientResult<string>;
+    };
+
+    if (typeof pivotApi.getDataSourceType === "function" && typeof pivotApi.getDataSourceString === "function") {
+      try {
+        const typeResult = pivotApi.getDataSourceType();
+        const stringResult = pivotApi.getDataSourceString();
+        await context.sync();
+        dataSourceType = String(typeResult.value ?? "Unknown");
+        dataSourceString = String(stringResult.value ?? "");
+      } catch (error) {
+        warning = `Excel did not expose the PivotTable source string: ${errorToMessage(error)}`;
+      }
+    } else {
+      warning = "This Excel version does not expose PivotTable source APIs to the add-in.";
+    }
+
+    const pivotSplit = splitQualifiedReference(selectedPivot.range.address);
+    return {
+      selectedCell: `${selectedWorksheet}!${selectedCell}`,
+      pivotName: selectedPivot.pivotTable.name,
+      pivotWorksheet: pivotSplit.worksheet ?? activeWorksheet.name,
+      pivotRangeAddress: normalizeRangeAddress(pivotSplit.reference),
+      dataSourceType,
+      dataSourceString,
+      warning,
+      tables: tableRequests.map((request) => ({
+        name: request.table.name,
+        worksheet: request.table.worksheet.name,
+        address: request.range.address
+      }))
+    };
+  });
+}
+
+async function loadWorkbookQueries(): Promise<PivotQuerySummary[]> {
+  try {
+    return await Excel.run(async (context) => {
+      const queries = (context.workbook as unknown as { queries?: { items: unknown[]; load: (properties: string) => void } })
+        .queries;
+      if (!queries?.load) {
+        return [];
+      }
+
+      queries.load("items");
+      await context.sync();
+
+      for (const query of queries.items as Array<{ load?: (properties: string) => void }>) {
+        query.load?.("name,loadedTo,loadedToDataModel,rowsLoadedCount,refreshDate,error");
+      }
+      await context.sync();
+
+      return (queries.items as Array<Record<string, unknown>>).map((query) => ({
+        name: String(query.name ?? ""),
+        loadedTo: query.loadedTo === undefined ? undefined : String(query.loadedTo),
+        loadedToDataModel: typeof query.loadedToDataModel === "boolean" ? query.loadedToDataModel : undefined,
+        rowsLoadedCount: typeof query.rowsLoadedCount === "number" ? query.rowsLoadedCount : undefined,
+        refreshDate: query.refreshDate === undefined ? undefined : String(query.refreshDate),
+        error: query.error === undefined ? undefined : String(query.error)
+      }));
+    });
+  } catch (error) {
+    return [
+      {
+        name: "Power Query metadata unavailable",
+        error: errorToMessage(error)
+      }
+    ];
+  }
+}
+
+function withDefaultPivotWorksheet(
+  resolution: PivotSourceResolution,
+  defaultWorksheet: string
+): PivotSourceResolution {
+  if (!resolution.target || resolution.target.worksheet) {
+    return resolution;
+  }
+
+  return {
+    ...resolution,
+    target: {
+      ...resolution.target,
+      worksheet: defaultWorksheet
+    }
+  };
+}
+
+function firstCellAddress(address: string): string {
+  return normalizeRangeAddress(address).split(":")[0];
+}
+
+function sameWorksheetName(left: string, right: string): boolean {
+  return left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
 async function isExcelHost(): Promise<boolean> {
   const office = globalThis.Office;
   if (!office?.onReady) {
@@ -1958,25 +2351,68 @@ function registerOfficeActions(): void {
       return;
     }
 
-    actions.associate(TRACE_PRECEDENTS_ACTION, () => runTraceShortcut("precedents"));
-    actions.associate(TRACE_DEPENDENTS_ACTION, () => runTraceShortcut("dependents"));
+    associateOfficeAction(actions, TRACE_PRECEDENTS_ACTION, (event) => runTraceShortcut("precedents", event));
+    associateOfficeAction(actions, TRACE_DEPENDENTS_ACTION, (event) => runTraceShortcut("dependents", event));
+    associateOfficeAction(actions, EXPLORE_PIVOT_SOURCE_ACTION, (event) => runPivotSourceShortcut(event));
   });
 }
 
-async function runTraceShortcut(mode: DependencyRunMode): Promise<void | string> {
+function associateOfficeAction(
+  actions: OfficeActionsApi,
+  actionId: string,
+  actionFunction: (event?: OfficeActionEvent) => void | Promise<void | string | undefined>
+): void {
   try {
+    actions.associate?.(actionId, actionFunction);
+  } catch (error) {
+    console.warn(`Unable to register Office action ${actionId}.`, error);
+  }
+}
+
+async function runTraceShortcut(mode: DependencyRunMode, event?: OfficeActionEvent): Promise<void | string> {
+  try {
+    await showTaskpaneIfAvailable();
     const app = await appReady;
     await app.traceSelection(mode);
     return undefined;
   } catch (error) {
     console.error(error);
     return errorToMessage(error);
+  } finally {
+    completeOfficeAction(event);
+  }
+}
+
+async function runPivotSourceShortcut(event?: OfficeActionEvent): Promise<void | string> {
+  try {
+    await showTaskpaneIfAvailable();
+    const app = await appReady;
+    await app.explorePivotSourceSelection();
+    return undefined;
+  } catch (error) {
+    console.error(error);
+    return errorToMessage(error);
+  } finally {
+    completeOfficeAction(event);
+  }
+}
+
+function completeOfficeAction(event?: OfficeActionEvent): void {
+  try {
+    event?.completed?.();
+  } catch (error) {
+    console.warn("Unable to complete Office action event.", error);
   }
 }
 
 function getOfficeActions(): OfficeActionsApi | null {
   const office = globalThis.Office as unknown as { actions?: OfficeActionsApi } | undefined;
   return office?.actions ?? null;
+}
+
+async function showTaskpaneIfAvailable(): Promise<void> {
+  const office = globalThis.Office as unknown as { addin?: { showAsTaskpane?: () => Promise<void> } } | undefined;
+  await office?.addin?.showAsTaskpane?.();
 }
 
 function shortcutFromKeyboardEvent(event: KeyboardEvent): string {
@@ -1992,11 +2428,11 @@ function shortcutFromKeyboardEvent(event: KeyboardEvent): string {
   if (event.metaKey) {
     parts.push("Cmd");
   }
-  if (event.altKey) {
-    parts.push("Alt");
-  }
   if (event.shiftKey) {
     parts.push("Shift");
+  }
+  if (event.altKey) {
+    parts.push("Alt");
   }
 
   if (parts.length === 0) {
@@ -2031,7 +2467,12 @@ function normalizeShortcutText(value: string): string {
     }
   }
 
-  return [...modifiers, key].filter(Boolean).join("+");
+  return [...orderShortcutModifiers(modifiers), key].filter(Boolean).join("+");
+}
+
+function orderShortcutModifiers(modifiers: string[]): string[] {
+  const preferredOrder = ["Ctrl", "Cmd", "Shift", "Alt"];
+  return preferredOrder.filter((modifier) => modifiers.includes(modifier));
 }
 
 function normalizeShortcutModifier(value: string): string {
@@ -2074,6 +2515,26 @@ function isValidShortcut(value: string): boolean {
   const modifiers = parts.filter((part) => ["Ctrl", "Cmd", "Alt", "Shift"].includes(part));
   const nonModifiers = parts.filter((part) => !["Ctrl", "Cmd", "Alt", "Shift"].includes(part));
   return modifiers.length > 0 && nonModifiers.length === 1 && !(modifiers.length === 1 && modifiers[0] === "Shift");
+}
+
+function findDuplicateShortcut(shortcuts: string[]): string | null {
+  const seen = new Set<string>();
+  for (const shortcut of shortcuts) {
+    const key = shortcut.toLowerCase();
+    if (seen.has(key)) {
+      return shortcut;
+    }
+    seen.add(key);
+  }
+  return null;
+}
+
+function formatShortcutSaveFailure(label: string, shortcut: string, error: unknown): string {
+  const message = errorToMessage(error);
+  if (/invalid|missing|incorrect/i.test(message)) {
+    return `${label}: Excel did not accept ${shortcut}. Press Reset, then close and reopen Excel.`;
+  }
+  return `${label}: ${message}`;
 }
 
 function formatValue(value: unknown): string {

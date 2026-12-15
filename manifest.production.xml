@@ -6,7 +6,7 @@
   xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
   xsi:type="TaskPaneApp">
   <Id>4f790e3c-6b54-4bf7-bd74-fb8fd70f1b3a</Id>
-  <Version>1.0.0.0</Version>
+  <Version>1.0.12.0</Version>
   <ProviderName>Local Dependency Lab</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Dependency Explorer" />
@@ -23,6 +23,7 @@
   <Requirements>
     <Sets DefaultMinVersion="1.1">
       <Set Name="SharedRuntime" MinVersion="1.1" />
+      <Set Name="KeyboardShortcuts" MinVersion="1.1" />
     </Sets>
   </Requirements>
   <DefaultSettings>
@@ -67,6 +68,51 @@
                     <SourceLocation resid="Taskpane.Url" />
                   </Action>
                 </Control>
+                <Control xsi:type="Button" id="DependencyExplorer.TracePrecedents">
+                  <Label resid="TracePrecedents.ButtonLabel" />
+                  <Supertip>
+                    <Title resid="TracePrecedents.ButtonLabel" />
+                    <Description resid="TracePrecedents.Button.Desc" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16x16" />
+                    <bt:Image size="32" resid="Icon.32x32" />
+                    <bt:Image size="80" resid="Icon.80x80" />
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction">
+                    <FunctionName>TracePrecedents</FunctionName>
+                  </Action>
+                </Control>
+                <Control xsi:type="Button" id="DependencyExplorer.TraceDependents">
+                  <Label resid="TraceDependents.ButtonLabel" />
+                  <Supertip>
+                    <Title resid="TraceDependents.ButtonLabel" />
+                    <Description resid="TraceDependents.Button.Desc" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16x16" />
+                    <bt:Image size="32" resid="Icon.32x32" />
+                    <bt:Image size="80" resid="Icon.80x80" />
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction">
+                    <FunctionName>TraceDependents</FunctionName>
+                  </Action>
+                </Control>
+                <Control xsi:type="Button" id="DependencyExplorer.PivotSource">
+                  <Label resid="PivotSource.ButtonLabel" />
+                  <Supertip>
+                    <Title resid="PivotSource.ButtonLabel" />
+                    <Description resid="PivotSource.Button.Desc" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16x16" />
+                    <bt:Image size="32" resid="Icon.32x32" />
+                    <bt:Image size="80" resid="Icon.80x80" />
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction">
+                    <FunctionName>ExplorePivotSource</FunctionName>
+                  </Action>
+                </Control>
               </Group>
             </OfficeTab>
           </ExtensionPoint>
@@ -86,14 +132,21 @@
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="GetStarted.Title" DefaultValue="Dependency Explorer is ready" />
+        <bt:String id="DependencyExplorer.TabLabel" DefaultValue="Dependency Explorer" />
         <bt:String id="DependencyExplorer.GroupLabel" DefaultValue="Dependency Explorer" />
-        <bt:String id="DependencyExplorer.ButtonLabel" DefaultValue="Dependency Explorer" />
+        <bt:String id="DependencyExplorer.ButtonLabel" DefaultValue="Open Explorer" />
+        <bt:String id="TracePrecedents.ButtonLabel" DefaultValue="Precedents" />
+        <bt:String id="TraceDependents.ButtonLabel" DefaultValue="Dependents" />
+        <bt:String id="PivotSource.ButtonLabel" DefaultValue="Pivot Source" />
       </bt:ShortStrings>
       <bt:LongStrings>
         <bt:String id="GetStarted.Description" DefaultValue="Analyze Excel formula precedents and dependents locally." />
         <bt:String id="Button.Desc" DefaultValue="Open the local formula dependency analyzer." />
+        <bt:String id="TracePrecedents.Button.Desc" DefaultValue="Explore precedents for the selected cell." />
+        <bt:String id="TraceDependents.Button.Desc" DefaultValue="Explore dependents for the selected cell." />
+        <bt:String id="PivotSource.Button.Desc" DefaultValue="Explore the source behind the selected PivotTable." />
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>
-  <ExtendedOverrides Url="https://oandres95.github.io/excel-dependency-addin/shortcuts.json"></ExtendedOverrides>
+  <ExtendedOverrides Url="https://oandres95.github.io/excel-dependency-addin/shortcuts.json?v=20260714-shortcut-show-taskpane"></ExtendedOverrides>
 </OfficeApp>

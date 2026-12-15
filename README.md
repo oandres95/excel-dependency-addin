@@ -55,12 +55,7 @@ npm run sideload
 If Windows asks whether to trust the local development certificate, accept it. Office task panes require HTTPS.
 This project starts Excel with debugging disabled, so it should not show the event-handler debug prompt.
 
-You can also sideload manually from Excel:
-
-1. Open Excel.
-2. Go to **Insert > Add-ins > My Add-ins**.
-3. Choose **Upload My Add-in**.
-4. Select this project's `manifest.xml`.
+Important: this development sideload opens a temporary Excel workbook with the add-in loaded. It does not install the add-in globally in Excel. If you open a separate blank workbook where the add-in is not loaded, `Ctrl+W` remains Excel's native close-workbook shortcut.
 
 ## Use the add-in
 
@@ -82,6 +77,8 @@ The task pane has a **Shortcuts** section where you can record or type different
 
 If Excel shows a conflict dialog for `Ctrl+W`, choose the Dependency Explorer action. Microsoft Office owns many common shortcuts, so conflicts are expected with aggressive shortcuts like these.
 
+Shortcuts only work in workbooks where Dependency Explorer is loaded. They cannot launch the add-in from a completely blank Excel session where the add-in has not been installed or inserted yet. This is a limitation of Office.js add-ins; Arixcel behaves differently because it is installed as an application-level Excel add-in.
+
 After running a trace, click **Go** beside any result to jump to that worksheet cell.
 
 When a trace runs, the add-in also opens a floating **Dependency Navigator** window. Use **Previous**, **Next**, **Go**, the arrow keys, or Enter to navigate. The active Excel cell or range is selected and temporarily highlighted in fuchsia. The previous highlight is restored when you move to another result or close the navigator.
@@ -89,6 +86,12 @@ When a trace runs, the add-in also opens a floating **Dependency Navigator** win
 The navigator also shows formula layers for functions, arguments, operators and parentheses. As you move through the tree, the relevant reference in the formula text is highlighted in the navigator.
 
 The selected cell in the task pane updates automatically when you move around Excel, so shortcuts analyze the current selection without pressing **Refresh** first.
+
+### Windows desktop companion
+
+This repository also includes a Windows companion in [`desktop-companion/`](desktop-companion/README.md). It captures `Ctrl+W` and `Ctrl+Shift+W` only while Excel is in the foreground and invokes the matching command in the open Dependency Explorer task pane. Keep that task pane open while using the shortcuts. The companion does not replace or host the Office.js add-in.
+
+The companion has a prebuilt executable and a per-user installer; it does not require Node.js or administrator rights. The executable is unsigned, so review the source or build it yourself before running it.
 
 ## Production hosting
 
@@ -109,6 +112,8 @@ npm run build:pages
 The included GitHub Actions workflow can build `dist/` and deploy it to GitHub Pages when manually triggered.
 
 GitHub Pages support for private repositories depends on the GitHub account/organization plan. If private Pages is unavailable, keep this source repo private and publish only the compiled `dist/` output to a separate public Pages repo, or deploy the static files to an approved company hosting service. The production manifest can then be sideloaded or centrally deployed by Microsoft 365 admins.
+
+For normal daily use across new workbooks, ask IT to deploy the production manifest through Microsoft 365 centralized deployment or an approved company add-in catalog. A local development sideload is only for testing.
 
 ## Development checks
 
