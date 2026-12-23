@@ -25,30 +25,57 @@ namespace DependencyExplorerDesktop
                 throw new InvalidOperationException("Excel is not active. Select a workbook cell and try the shortcut again.");
             }
 
-            AutomationElement window = AutomationElement.FromHandle(root);
             string actionName = mode == ExploreMode.Precedents ? "Precedents" : "Dependents";
+            AutomationElement window = AutomationElement.FromHandle(root);
+
+            // Invoking an ExecuteFunction ribbon button before the add-in
+            // runtime has loaded makes Excel show a misleading
+            // "add-ins inserted during development" error, even for a
+            // catalog-installed add-in. Load the task pane first
+            // (ShowTaskpane is safe cold), wait until its UI exists,
+            // and only then invoke the action button.
+            if (!IsTaskpaneLoaded(window))
+            {
+                if (!TryInvokeButton(window, "Open Explorer"))
+                {
+                    throw new InvalidOperationException("Excel could not find the 'Open Explorer' ribbon button. Make sure Dependency Explorer is installed in Excel and that Excel can reach its hosted page.");
+                }
+
+                DateTime deadline = DateTime.UtcNow.AddMilliseconds(TaskpaneLoadTimeoutMilliseconds);
+                while (DateTime.UtcNow < deadline)
+                {
+                    Thread.Sleep(PollIntervalMilliseconds);
+                    window = AutomationElement.FromHandle(root);
+                    if (IsTaskpaneLoaded(window))
+                    {
+                        break;
+                    }
+                }
+            }
+
+            window = AutomationElement.FromHandle(root);
             if (TryInvokeButton(window, actionName))
             {
                 return;
             }
 
-            if (!TryInvokeButton(window, "Open Explorer"))
-            {
-                throw new InvalidOperationException("Excel could not find the 'Open Explorer' ribbon button. Make sure Dependency Explorer is installed in Excel and that Excel can reach its hosted page.");
-            }
+            throw new InvalidOperationException("Dependency Explorer opened, but its '" + actionName + "' button did not become available. Check that the task pane finished loading, then try again.");
+        }
 
-            DateTime deadline = DateTime.UtcNow.AddMilliseconds(TaskpaneLoadTimeoutMilliseconds);
-            while (DateTime.UtcNow < deadline)
+        private static bool IsTaskpaneLoaded(AutomationElement window)
+        {
+            // Elements that only exist inside the loaded task pane webview.
+            string[] markers = { "Shortcuts", "Formula Map: Off", "Formula Map: On" };
+            foreach (string marker in markers)
             {
-                Thread.Sleep(PollIntervalMilliseconds);
-                window = AutomationElement.FromHandle(root);
-                if (TryInvokeButton(window, actionName))
+                Condition condition = new PropertyCondition(AutomationElement.NameProperty, marker);
+                if (window.FindFirst(TreeScope.Descendants, condition) != null)
                 {
-                    return;
+                    return true;
                 }
             }
 
-            throw new InvalidOperationException("Dependency Explorer opened, but its '" + actionName + "' button did not become available within 15 seconds. Check that the task pane finished loading, then try again.");
+            return false;
         }
 
         private static bool TryInvokeButton(AutomationElement window, string buttonName)
@@ -56,20 +83,42 @@ namespace DependencyExplorerDesktop
             Condition commandCondition = new AndCondition(
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
                 new PropertyCondition(AutomationElement.NameProperty, buttonName));
-            AutomationElement button = window.FindFirst(TreeScope.Descendants, commandCondition);
-            if (button == null)
+            AutomationElementCollection buttons = window.FindAll(TreeScope.Descendants, commandCondition);
+
+            // The same command exists on the Home group and on the
+            // Dependency Explorer tab; prefer a visible (on-screen) one.
+            AutomationElement fallback = null;
+            foreach (AutomationElement button in buttons)
             {
-                return false;
+                object pattern;
+                if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
+                {
+                    continue;
+                }
+
+                if (fallback == null)
+                {
+                    fallback = button;
+                }
+
+                if (!button.Current.IsOffscreen)
+                {
+                    ((InvokePattern)pattern).Invoke();
+                    return true;
+                }
             }
 
-            object pattern;
-            if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
+            if (fallback != null)
             {
-                return false;
+                object pattern;
+                if (fallback.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
+                {
+                    ((InvokePattern)pattern).Invoke();
+                    return true;
+                }
             }
 
-            ((InvokePattern)pattern).Invoke();
-            return true;
+            return false;
         }
 
         [DllImport("user32.dll")]
