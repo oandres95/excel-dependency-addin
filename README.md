@@ -1,5 +1,18 @@
 # Dependency Explorer for Excel
 
+## Install (no Node, no local server)
+
+The add-in is hosted on GitHub Pages. Anyone can install it in about two minutes:
+
+1. Go to **https://oandres95.github.io/excel-dependency-addin/** and download `manifest.xml`.
+2. Follow the step-by-step instructions on that page (Windows Trusted Add-in Catalog, or the Mac `wef` folder).
+3. Restart Excel, then **Home → Add-ins → More Add-ins → Shared Folder → Dependency Explorer → Add**.
+
+Updates are automatic: Excel always loads the latest hosted version. The optional
+Windows companion for global `Ctrl+W` / `Ctrl+Shift+W` shortcuts is in
+[`desktop-companion/`](desktop-companion/README.md) and in Releases.
+
+
 Local-first Office.js add-in for analyzing Excel formula dependencies. The dependency engine runs entirely in the task pane process and does not call any AI service.
 
 ## What is implemented

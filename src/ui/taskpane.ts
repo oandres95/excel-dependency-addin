@@ -740,18 +740,18 @@ class TaskpaneApp {
     }
 
     if (!globalThis.Office?.context?.ui?.displayDialogAsync) {
-      window.open("/navigator.html", "DependencyExplorerNavigator", "width=780,height=430");
+      window.open(new URL("navigator.html", window.location.href).href, "DependencyExplorerNavigator", "width=780,height=430");
       return;
     }
 
     await new Promise<void>((resolve) => {
       Office.context.ui.displayDialogAsync(
-        `${window.location.origin}/navigator.html`,
+        new URL("navigator.html", window.location.href).href,
         { height: 58, width: 52, displayInIframe: false },
         (result) => {
           if (result.status !== Office.AsyncResultStatus.Succeeded) {
             this.setStatus(result.error?.message ?? "Could not open navigator.", true);
-            window.open("/navigator.html", "DependencyExplorerNavigator", "width=780,height=430");
+            window.open(new URL("navigator.html", window.location.href).href, "DependencyExplorerNavigator", "width=780,height=430");
             resolve();
             return;
           }

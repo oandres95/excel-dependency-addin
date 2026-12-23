@@ -6,7 +6,7 @@
   xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
   xsi:type="TaskPaneApp">
   <Id>4f790e3c-6b54-4bf7-bd74-fb8fd70f1b3a</Id>
-  <Version>1.0.12.0</Version>
+  <Version>1.0.13.0</Version>
   <ProviderName>Local Dependency Lab</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Dependency Explorer" />

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dependency Explorer for Excel — Install</title>
+<style>
+  body { font-family: "Segoe UI", system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #1b1f24; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 30px; margin: 8px 0 4px; }
+  .sub { color: #57606a; margin: 0 0 28px; }
+  .card { background: #fff; border: 1px solid #d8dee4; border-radius: 12px; padding: 22px 24px; margin-bottom: 18px; }
+  .card h2 { font-size: 18px; margin: 0 0 12px; }
+  ol, ul { margin: 0; padding-left: 22px; line-height: 1.65; }
+  code { background: #eff1f3; border-radius: 5px; padding: 1px 6px; font-size: 13px; }
+  .btn { display: inline-block; background: #1f7a3d; color: #fff; text-decoration: none; font-weight: 600;
+         padding: 12px 20px; border-radius: 8px; margin: 4px 10px 4px 0; }
+  .btn.secondary { background: #fff; color: #1f7a3d; border: 1.5px solid #1f7a3d; }
+  .note { color: #57606a; font-size: 14px; line-height: 1.6; }
+  kbd { background: #eff1f3; border: 1px solid #d0d7de; border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <img src="assets/icon-80.png" alt="" width="64" height="64" />
+  <h1>Dependency Explorer for Excel</h1>
+  <p class="sub">Trace precedents and dependents like a pro. Local-first: your workbook never leaves your computer. No account, no server to run.</p>
+
+  <div class="card">
+    <h2>1. Download the manifest</h2>
+    <p class="note">This small XML file tells Excel where the add-in lives (this site). You install it once; updates arrive automatically.</p>
+    <a class="btn" href="manifest.xml" download>Download manifest.xml</a>
+    <a class="btn secondary" href="https://github.com/oandres95/excel-dependency-addin/releases">Windows companion (shortcuts)</a>
+  </div>
+
+  <div class="card">
+    <h2>2. Install it in Excel (Windows)</h2>
+    <ol>
+      <li>Put <code>manifest.xml</code> in a folder you will keep, for example <code>Documents\DependencyExplorer</code>.</li>
+      <li>Right-click that folder → <strong>Properties → Sharing → Share</strong>, and share it with yourself. Copy the network path (it looks like <code>\\YOUR-PC\DependencyExplorer</code>).</li>
+      <li>In Excel: <strong>File → Options → Trust Center → Trust Center Settings → Trusted Add-in Catalogs</strong>.</li>
+      <li>Paste the network path in <strong>Catalog Url</strong>, click <strong>Add catalog</strong>, tick <strong>Show in Menu</strong>, then <strong>OK</strong>. Restart Excel.</li>
+      <li>Go to <strong>Home → Add-ins → More Add-ins → Shared Folder</strong>, select <strong>Dependency Explorer</strong> and click <strong>Add</strong>.</li>
+    </ol>
+    <p class="note">On Mac: copy <code>manifest.xml</code> to <code>~/Library/Containers/com.microsoft.Excel/Data/Documents/wef</code>, restart Excel, then <strong>Insert → Add-ins → My Add-ins</strong>.</p>
+  </div>
+
+  <div class="card">
+    <h2>3. Use it</h2>
+    <ul>
+      <li>Select any formula cell and click <strong>Dependency Explorer</strong> on the Home tab.</li>
+      <li><strong>Precedents</strong> shows what feeds the cell; <strong>Dependents</strong> shows what it feeds.</li>
+      <li>Navigate the floating navigator with the arrow keys and <kbd>Enter</kbd>. The active cell is highlighted in fuchsia.</li>
+      <li>Optional Windows companion adds global <kbd>Ctrl</kbd>+<kbd>W</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> shortcuts while Excel is focused.</li>
+    </ul>
+  </div>
+
+  <p class="note">Source code, issues and releases: <a href="https://github.com/oandres95/excel-dependency-addin">github.com/oandres95/excel-dependency-addin</a>. The add-in runs entirely on your machine and sends no workbook data anywhere.</p>
+</main>
+</body>
+</html>

@@ -9,7 +9,7 @@
     "dev:vite": "vite --host localhost --port 3000 --strictPort",
     "serve-dist": "node scripts/serve-dist.mjs",
     "build": "tsc --noEmit && vite build",
-    "build:pages": "tsc --noEmit && vite build --base=./",
+    "build:pages": "tsc --noEmit && vite build --base=./ && node scripts/prepare-pages.mjs",
     "preview": "vite preview --host localhost --port 3000",
     "test": "tsc -p tsconfig.test.json && node scripts/prepare-test-build.mjs && node scripts/run-tests.mjs",
     "typecheck": "tsc --noEmit",
