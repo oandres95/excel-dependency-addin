@@ -36,8 +36,41 @@ namespace DependencyExplorerDesktop
             // and only then invoke the action button.
             if (!IsTaskpaneLoaded(window))
             {
-                if (!TryInvokeButton(window, "Open Explorer"))
+                // The UIA tree can lag behind the visible ribbon (Excel
+                // busy calculating, pane webview not yet exposed), so
+                // retry the button search before giving up. If the pane
+                // markers appear meanwhile, skip straight to the action.
+                bool opened = false;
+                DateTime searchDeadline = DateTime.UtcNow.AddMilliseconds(5000);
+                while (DateTime.UtcNow < searchDeadline)
                 {
+                    window = AutomationElement.FromHandle(root);
+                    if (IsTaskpaneLoaded(window))
+                    {
+                        opened = true;
+                        break;
+                    }
+
+                    if (TryInvokeButton(window, "Open Explorer"))
+                    {
+                        opened = true;
+                        break;
+                    }
+
+                    Thread.Sleep(PollIntervalMilliseconds);
+                }
+
+                if (!opened)
+                {
+                    // Last resort: the pane may be loaded even though UIA
+                    // cannot see its markers or the ribbon button. Try the
+                    // action button directly before reporting failure.
+                    window = AutomationElement.FromHandle(root);
+                    if (TryInvokeButton(window, actionName))
+                    {
+                        return;
+                    }
+
                     throw new InvalidOperationException("Excel could not find the 'Open Explorer' ribbon button. Make sure Dependency Explorer is installed in Excel and that Excel can reach its hosted page.");
                 }
 
@@ -81,7 +114,9 @@ namespace DependencyExplorerDesktop
         private static bool TryInvokeButton(AutomationElement window, string buttonName)
         {
             Condition commandCondition = new AndCondition(
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                new OrCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.SplitButton)),
                 new PropertyCondition(AutomationElement.NameProperty, buttonName));
             AutomationElementCollection buttons = window.FindAll(TreeScope.Descendants, commandCondition);
 
