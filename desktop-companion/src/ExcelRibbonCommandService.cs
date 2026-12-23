@@ -120,36 +120,31 @@ namespace DependencyExplorerDesktop
         {
             foreach (AutomationElement root in SearchRoots(window))
             {
-                AutomationElementCollection buttons = root.FindAll(
-                    TreeScope.Descendants,
-                    new OrCondition(
-                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
-                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.SplitButton)));
-
-                // The same command exists on the Home group and on the
-                // Dependency Explorer tab; prefer a visible (on-screen) one.
-                // Ribbon labels can wrap ("Open\nExplorer"), so compare
-                // normalized names instead of exact UIA names.
+                // FindAll with a ControlType condition does not reach the
+                // ribbon subtree in some Excel windows (only window chrome
+                // buttons come back). Walk the raw view instead and match
+                // normalized names on any element that supports Invoke.
+                // Ribbon labels can wrap ("Open\nExplorer").
                 AutomationElement fallback = null;
-                foreach (AutomationElement button in buttons)
+                foreach (AutomationElement element in WalkRaw(root, 30000))
                 {
-                    if (!NameMatches(button.Current.Name, buttonName))
+                    if (!NameMatches(element.Current.Name, buttonName))
                     {
                         continue;
                     }
 
                     object pattern;
-                    if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
+                    if (!element.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
                     {
                         continue;
                     }
 
                     if (fallback == null)
                     {
-                        fallback = button;
+                        fallback = element;
                     }
 
-                    if (!button.Current.IsOffscreen)
+                    if (!element.Current.IsOffscreen)
                     {
                         ((InvokePattern)pattern).Invoke();
                         return true;
@@ -169,6 +164,43 @@ namespace DependencyExplorerDesktop
 
             LogDiagnostics(window, buttonName);
             return false;
+        }
+
+        private static IEnumerable<AutomationElement> WalkRaw(AutomationElement root, int maxNodes)
+        {
+            TreeWalker walker = TreeWalker.RawViewWalker;
+            Stack<AutomationElement> stack = new Stack<AutomationElement>();
+            stack.Push(root);
+            int seen = 0;
+            while (stack.Count > 0 && seen < maxNodes)
+            {
+                AutomationElement current = stack.Pop();
+                seen++;
+                yield return current;
+
+                AutomationElement child = null;
+                try
+                {
+                    child = walker.GetFirstChild(current);
+                }
+                catch
+                {
+                    child = null;
+                }
+
+                while (child != null)
+                {
+                    stack.Push(child);
+                    try
+                    {
+                        child = walker.GetNextSibling(child);
+                    }
+                    catch
+                    {
+                        child = null;
+                    }
+                }
+            }
         }
 
         private static IEnumerable<AutomationElement> SearchRoots(AutomationElement window)
@@ -192,12 +224,7 @@ namespace DependencyExplorerDesktop
 
         private static AutomationElement FindByNormalizedName(AutomationElement root, string name)
         {
-            AutomationElementCollection all = root.FindAll(
-                TreeScope.Descendants,
-                new OrCondition(
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)));
-            foreach (AutomationElement element in all)
+            foreach (AutomationElement element in WalkRaw(root, 30000))
             {
                 if (NameMatches(element.Current.Name, name))
                 {
@@ -255,24 +282,29 @@ namespace DependencyExplorerDesktop
                 foreach (AutomationElement root in SearchRoots(window))
                 {
                     log.AppendLine(" window: " + root.Current.Name + " class=" + root.Current.ClassName);
-                    AutomationElementCollection buttons = root.FindAll(
-                        TreeScope.Descendants,
-                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
                     int shown = 0;
-                    foreach (AutomationElement button in buttons)
+                    int total = 0;
+                    foreach (AutomationElement element in WalkRaw(root, 30000))
                     {
-                        string name = Normalize(button.Current.Name ?? string.Empty);
+                        total++;
+                        string name = Normalize(element.Current.Name ?? string.Empty);
                         if (name.Length == 0)
                         {
                             continue;
                         }
 
-                        log.AppendLine("  button: [" + name + "] offscreen=" + button.Current.IsOffscreen);
-                        if (++shown >= 80)
+                        if (name.IndexOf("Explorer", StringComparison.OrdinalIgnoreCase) >= 0
+                            || name.IndexOf("Precedent", StringComparison.OrdinalIgnoreCase) >= 0
+                            || name.IndexOf("Formula", StringComparison.OrdinalIgnoreCase) >= 0
+                            || name.IndexOf("Shortcuts", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
-                            break;
+                            log.AppendLine("  match: [" + name + "] type=" + element.Current.ControlType.ProgrammaticName
+                                + " class=" + element.Current.ClassName + " offscreen=" + element.Current.IsOffscreen);
+                            shown++;
                         }
                     }
+
+                    log.AppendLine("  raw nodes walked: " + total + ", name matches: " + shown);
                 }
 
                 File.AppendAllText(Path.Combine(dir, "companion.log"), log.ToString());
