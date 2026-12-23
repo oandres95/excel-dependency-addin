@@ -13,6 +13,8 @@ namespace DependencyExplorerDesktop
         private const uint GA_ROOT = 2;
         private const int TaskpaneLoadTimeoutMilliseconds = 4000;
         private const int PollIntervalMilliseconds = 250;
+        private static readonly Dictionary<string, AutomationElement> ButtonCache =
+            new Dictionary<string, AutomationElement>();
 
         public static void Invoke(ExploreMode mode)
         {
@@ -130,6 +132,26 @@ namespace DependencyExplorerDesktop
 
         private static bool TryInvokeButton(AutomationElement window, string buttonName)
         {
+            AutomationElement cached;
+            if (ButtonCache.TryGetValue(buttonName, out cached))
+            {
+                try
+                {
+                    object cachedPattern;
+                    if (NameMatches(cached.Current.Name, buttonName)
+                        && cached.TryGetCurrentPattern(InvokePattern.Pattern, out cachedPattern))
+                    {
+                        LogInvoke(cached, buttonName);
+                        ((InvokePattern)cachedPattern).Invoke();
+                        return true;
+                    }
+                }
+                catch
+                {
+                    ButtonCache.Remove(buttonName);
+                }
+            }
+
             foreach (AutomationElement root in SearchRoots(window))
             {
                 // FindAll with a ControlType condition does not reach the
@@ -158,6 +180,7 @@ namespace DependencyExplorerDesktop
 
                     if (!element.Current.IsOffscreen)
                     {
+                        ButtonCache[buttonName] = element;
                         LogInvoke(element, buttonName);
                         ((InvokePattern)pattern).Invoke();
                         return true;
@@ -169,6 +192,7 @@ namespace DependencyExplorerDesktop
                     object pattern;
                     if (fallback.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
                     {
+                        ButtonCache[buttonName] = fallback;
                         LogInvoke(fallback, buttonName);
                         ((InvokePattern)pattern).Invoke();
                         return true;
@@ -192,6 +216,7 @@ namespace DependencyExplorerDesktop
                 seen++;
                 yield return current;
 
+                List<AutomationElement> children = new List<AutomationElement>();
                 AutomationElement child = null;
                 try
                 {
@@ -204,7 +229,7 @@ namespace DependencyExplorerDesktop
 
                 while (child != null)
                 {
-                    stack.Push(child);
+                    children.Add(child);
                     try
                     {
                         child = walker.GetNextSibling(child);
@@ -213,6 +238,13 @@ namespace DependencyExplorerDesktop
                     {
                         child = null;
                     }
+                }
+
+                // Push reversed so the stack pops in document order;
+                // the ribbon comes before the grid/pane subtrees.
+                for (int i = children.Count - 1; i >= 0; i--)
+                {
+                    stack.Push(children[i]);
                 }
             }
         }
