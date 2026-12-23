@@ -146,6 +146,7 @@ namespace DependencyExplorerDesktop
 
                     if (!element.Current.IsOffscreen)
                     {
+                        LogInvoke(element, buttonName);
                         ((InvokePattern)pattern).Invoke();
                         return true;
                     }
@@ -156,6 +157,7 @@ namespace DependencyExplorerDesktop
                     object pattern;
                     if (fallback.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
                     {
+                        LogInvoke(fallback, buttonName);
                         ((InvokePattern)pattern).Invoke();
                         return true;
                     }
@@ -267,6 +269,31 @@ namespace DependencyExplorerDesktop
             }
 
             return builder.ToString().Trim();
+        }
+
+        private static void LogInvoke(AutomationElement element, string buttonName)
+        {
+            try
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "DependencyExplorerDesktop");
+                Directory.CreateDirectory(dir);
+                System.Windows.Rect rect = element.Current.BoundingRectangle;
+                File.AppendAllText(
+                    Path.Combine(dir, "companion.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " invoke [" + buttonName + "]"
+                    + " name=[" + Normalize(element.Current.Name ?? string.Empty) + "]"
+                    + " type=" + element.Current.ControlType.ProgrammaticName
+                    + " class=" + element.Current.ClassName
+                    + " offscreen=" + element.Current.IsOffscreen
+                    + " rect=" + (int)rect.X + "," + (int)rect.Y + " " + (int)rect.Width + "x" + (int)rect.Height
+                    + Environment.NewLine);
+            }
+            catch
+            {
+                // Diagnostics must never break the shortcut.
+            }
         }
 
         private static void LogDiagnostics(AutomationElement window, string buttonName)
