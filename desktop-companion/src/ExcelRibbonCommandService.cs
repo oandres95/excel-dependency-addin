@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Automation;
@@ -99,12 +102,14 @@ namespace DependencyExplorerDesktop
         {
             // Elements that only exist inside the loaded task pane webview.
             string[] markers = { "Shortcuts", "Formula Map: Off", "Formula Map: On" };
-            foreach (string marker in markers)
+            foreach (AutomationElement root in SearchRoots(window))
             {
-                Condition condition = new PropertyCondition(AutomationElement.NameProperty, marker);
-                if (window.FindFirst(TreeScope.Descendants, condition) != null)
+                foreach (string marker in markers)
                 {
-                    return true;
+                    if (FindByNormalizedName(root, marker) != null)
+                    {
+                        return true;
+                    }
                 }
             }
 
@@ -113,47 +118,169 @@ namespace DependencyExplorerDesktop
 
         private static bool TryInvokeButton(AutomationElement window, string buttonName)
         {
-            Condition commandCondition = new AndCondition(
+            foreach (AutomationElement root in SearchRoots(window))
+            {
+                AutomationElementCollection buttons = root.FindAll(
+                    TreeScope.Descendants,
+                    new OrCondition(
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.SplitButton)));
+
+                // The same command exists on the Home group and on the
+                // Dependency Explorer tab; prefer a visible (on-screen) one.
+                // Ribbon labels can wrap ("Open\nExplorer"), so compare
+                // normalized names instead of exact UIA names.
+                AutomationElement fallback = null;
+                foreach (AutomationElement button in buttons)
+                {
+                    if (!NameMatches(button.Current.Name, buttonName))
+                    {
+                        continue;
+                    }
+
+                    object pattern;
+                    if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
+                    {
+                        continue;
+                    }
+
+                    if (fallback == null)
+                    {
+                        fallback = button;
+                    }
+
+                    if (!button.Current.IsOffscreen)
+                    {
+                        ((InvokePattern)pattern).Invoke();
+                        return true;
+                    }
+                }
+
+                if (fallback != null)
+                {
+                    object pattern;
+                    if (fallback.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
+                    {
+                        ((InvokePattern)pattern).Invoke();
+                        return true;
+                    }
+                }
+            }
+
+            LogDiagnostics(window, buttonName);
+            return false;
+        }
+
+        private static IEnumerable<AutomationElement> SearchRoots(AutomationElement window)
+        {
+            yield return window;
+
+            // The task pane webview and ribbon can live in sibling
+            // top-level windows of the same Excel process.
+            int processId = window.Current.ProcessId;
+            AutomationElementCollection children = AutomationElement.RootElement.FindAll(
+                TreeScope.Children,
+                new PropertyCondition(AutomationElement.ProcessIdProperty, processId));
+            foreach (AutomationElement child in children)
+            {
+                if (child.Current.NativeWindowHandle != window.Current.NativeWindowHandle)
+                {
+                    yield return child;
+                }
+            }
+        }
+
+        private static AutomationElement FindByNormalizedName(AutomationElement root, string name)
+        {
+            AutomationElementCollection all = root.FindAll(
+                TreeScope.Descendants,
                 new OrCondition(
                     new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
-                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.SplitButton)),
-                new PropertyCondition(AutomationElement.NameProperty, buttonName));
-            AutomationElementCollection buttons = window.FindAll(TreeScope.Descendants, commandCondition);
-
-            // The same command exists on the Home group and on the
-            // Dependency Explorer tab; prefer a visible (on-screen) one.
-            AutomationElement fallback = null;
-            foreach (AutomationElement button in buttons)
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)));
+            foreach (AutomationElement element in all)
             {
-                object pattern;
-                if (!button.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
+                if (NameMatches(element.Current.Name, name))
                 {
-                    continue;
-                }
-
-                if (fallback == null)
-                {
-                    fallback = button;
-                }
-
-                if (!button.Current.IsOffscreen)
-                {
-                    ((InvokePattern)pattern).Invoke();
-                    return true;
+                    return element;
                 }
             }
 
-            if (fallback != null)
+            return null;
+        }
+
+        private static bool NameMatches(string candidate, string target)
+        {
+            if (string.IsNullOrEmpty(candidate))
             {
-                object pattern;
-                if (fallback.TryGetCurrentPattern(InvokePattern.Pattern, out pattern))
+                return false;
+            }
+
+            return string.Equals(Normalize(candidate), Normalize(target), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string Normalize(string value)
+        {
+            StringBuilder builder = new StringBuilder();
+            bool lastWasSpace = true;
+            foreach (char c in value)
+            {
+                if (char.IsWhiteSpace(c))
                 {
-                    ((InvokePattern)pattern).Invoke();
-                    return true;
+                    if (!lastWasSpace)
+                    {
+                        builder.Append(' ');
+                        lastWasSpace = true;
+                    }
+                }
+                else
+                {
+                    builder.Append(c);
+                    lastWasSpace = false;
                 }
             }
 
-            return false;
+            return builder.ToString().Trim();
+        }
+
+        private static void LogDiagnostics(AutomationElement window, string buttonName)
+        {
+            try
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "DependencyExplorerDesktop");
+                Directory.CreateDirectory(dir);
+                StringBuilder log = new StringBuilder();
+                log.AppendLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " button not found: " + buttonName);
+                foreach (AutomationElement root in SearchRoots(window))
+                {
+                    log.AppendLine(" window: " + root.Current.Name + " class=" + root.Current.ClassName);
+                    AutomationElementCollection buttons = root.FindAll(
+                        TreeScope.Descendants,
+                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+                    int shown = 0;
+                    foreach (AutomationElement button in buttons)
+                    {
+                        string name = Normalize(button.Current.Name ?? string.Empty);
+                        if (name.Length == 0)
+                        {
+                            continue;
+                        }
+
+                        log.AppendLine("  button: [" + name + "] offscreen=" + button.Current.IsOffscreen);
+                        if (++shown >= 80)
+                        {
+                            break;
+                        }
+                    }
+                }
+
+                File.AppendAllText(Path.Combine(dir, "companion.log"), log.ToString());
+            }
+            catch
+            {
+                // Diagnostics must never break the shortcut.
+            }
         }
 
         [DllImport("user32.dll")]
