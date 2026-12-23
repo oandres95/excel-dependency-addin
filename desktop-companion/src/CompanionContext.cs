@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -11,6 +12,7 @@ namespace DependencyExplorerDesktop
         private readonly ExcelInteropService excel = new ExcelInteropService();
         private readonly Control uiInvoker = new Control();
         private ExplorerForm currentForm;
+        private bool invokeInProgress;
         private StatusForm statusForm;
 
         public CompanionContext()
@@ -53,13 +55,45 @@ namespace DependencyExplorerDesktop
 
         private void InvokeExcelAddinCommand(ExploreMode mode)
         {
+            // Raw UIA traversal can take seconds on large workbooks;
+            // ignore repeat shortcut presses while one is in flight so
+            // they do not queue up and fire late error dialogs.
+            if (invokeInProgress)
+            {
+                return;
+            }
+
+            invokeInProgress = true;
             try
             {
                 ExcelRibbonCommandService.Invoke(mode);
             }
             catch (Exception ex)
             {
+                LogException(ex);
                 MessageBox.Show(ex.Message, "Dependency Explorer v2", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                invokeInProgress = false;
+            }
+        }
+
+        private static void LogException(Exception ex)
+        {
+            try
+            {
+                string dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "DependencyExplorerDesktop");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(
+                    Path.Combine(dir, "companion.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " exception: " + ex + Environment.NewLine);
+            }
+            catch
+            {
+                // Diagnostics must never break the shortcut.
             }
         }
 
