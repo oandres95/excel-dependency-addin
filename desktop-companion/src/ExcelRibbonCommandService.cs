@@ -11,7 +11,7 @@ namespace DependencyExplorerDesktop
     internal static class ExcelRibbonCommandService
     {
         private const uint GA_ROOT = 2;
-        private const int TaskpaneLoadTimeoutMilliseconds = 15000;
+        private const int TaskpaneLoadTimeoutMilliseconds = 4000;
         private const int PollIntervalMilliseconds = 250;
 
         public static void Invoke(ExploreMode mode)
@@ -104,9 +104,21 @@ namespace DependencyExplorerDesktop
             string[] markers = { "Shortcuts", "Formula Map: Off", "Formula Map: On" };
             foreach (AutomationElement root in SearchRoots(window))
             {
-                foreach (string marker in markers)
+                foreach (AutomationElement element in WalkRaw(root, 30000))
                 {
-                    if (FindByNormalizedName(root, marker) != null)
+                    string name = Normalize(element.Current.Name ?? string.Empty);
+                    foreach (string marker in markers)
+                    {
+                        if (string.Equals(name, marker, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return true;
+                        }
+                    }
+
+                    // Excel exposes the task pane container even when the
+                    // webview contents are not in the UIA tree.
+                    if (element.Current.ControlType == ControlType.Pane
+                        && name.IndexOf("Dependency Explorer", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         return true;
                     }
@@ -279,7 +291,6 @@ namespace DependencyExplorerDesktop
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "DependencyExplorerDesktop");
                 Directory.CreateDirectory(dir);
-                System.Windows.Rect rect = element.Current.BoundingRectangle;
                 File.AppendAllText(
                     Path.Combine(dir, "companion.log"),
                     DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " invoke [" + buttonName + "]"
@@ -287,7 +298,7 @@ namespace DependencyExplorerDesktop
                     + " type=" + element.Current.ControlType.ProgrammaticName
                     + " class=" + element.Current.ClassName
                     + " offscreen=" + element.Current.IsOffscreen
-                    + " rect=" + (int)rect.X + "," + (int)rect.Y + " " + (int)rect.Width + "x" + (int)rect.Height
+                    + " automationId=" + element.Current.AutomationId
                     + Environment.NewLine);
             }
             catch
