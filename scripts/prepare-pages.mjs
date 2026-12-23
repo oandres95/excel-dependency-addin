@@ -11,8 +11,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 
 mkdirSync(join(dist, "assets"), { recursive: true });
-for (const size of [16, 32, 80]) {
-  copyFileSync(join(root, "assets", `icon-${size}.png`), join(dist, "assets", `icon-${size}.png`));
+for (const name of ["icon", "precedents", "dependents", "formula-map", "pivot"]) {
+  for (const size of [16, 32, 80]) {
+    copyFileSync(join(root, "assets", `${name}-${size}.png`), join(dist, "assets", `${name}-${size}.png`));
+  }
 }
 copyFileSync(join(root, "manifest.production.xml"), join(dist, "manifest.xml"));
 console.log("Pages output completed: icons + manifest.xml copied into dist/");

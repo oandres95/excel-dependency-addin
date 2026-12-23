@@ -25,6 +25,11 @@ Local-first Office.js add-in for analyzing Excel formula dependencies. The depen
 - Graph model with nodes, edges, cycle detection, cache and JSON export.
 - Floating dependency navigator with keyboard navigation, formula layers, expression highlighting and Excel range highlighting.
 - Editable keyboard shortcuts for tracing precedents and dependents.
+- Formula Map toggle: colors every cell by type (input, formula, sheet link,
+  external link, text, error) with a legend and counts; toggling off restores
+  the original fills, even across sessions.
+- Its own **Dependency Explorer** ribbon tab (Explore / Map / Tools groups),
+  plus a compact group on the Home tab, each command with its own icon.
 - Unit tests for parser, resolver and engine behavior.
 
 ## Project layout

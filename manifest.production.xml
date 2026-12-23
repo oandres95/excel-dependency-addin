@@ -6,7 +6,7 @@
   xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
   xsi:type="TaskPaneApp">
   <Id>4f790e3c-6b54-4bf7-bd74-fb8fd70f1b3a</Id>
-  <Version>1.0.13.0</Version>
+  <Version>1.0.14.0</Version>
   <ProviderName>Local Dependency Lab</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Dependency Explorer" />
@@ -75,9 +75,9 @@
                     <Description resid="TracePrecedents.Button.Desc" />
                   </Supertip>
                   <Icon>
-                    <bt:Image size="16" resid="Icon.16x16" />
-                    <bt:Image size="32" resid="Icon.32x32" />
-                    <bt:Image size="80" resid="Icon.80x80" />
+                    <bt:Image size="16" resid="PrecedentsIcon.16x16" />
+                    <bt:Image size="32" resid="PrecedentsIcon.32x32" />
+                    <bt:Image size="80" resid="PrecedentsIcon.80x80" />
                   </Icon>
                   <Action xsi:type="ExecuteFunction">
                     <FunctionName>TracePrecedents</FunctionName>
@@ -90,9 +90,9 @@
                     <Description resid="TraceDependents.Button.Desc" />
                   </Supertip>
                   <Icon>
-                    <bt:Image size="16" resid="Icon.16x16" />
-                    <bt:Image size="32" resid="Icon.32x32" />
-                    <bt:Image size="80" resid="Icon.80x80" />
+                    <bt:Image size="16" resid="DependentsIcon.16x16" />
+                    <bt:Image size="32" resid="DependentsIcon.32x32" />
+                    <bt:Image size="80" resid="DependentsIcon.80x80" />
                   </Icon>
                   <Action xsi:type="ExecuteFunction">
                     <FunctionName>TraceDependents</FunctionName>
@@ -105,16 +105,124 @@
                     <Description resid="PivotSource.Button.Desc" />
                   </Supertip>
                   <Icon>
-                    <bt:Image size="16" resid="Icon.16x16" />
-                    <bt:Image size="32" resid="Icon.32x32" />
-                    <bt:Image size="80" resid="Icon.80x80" />
+                    <bt:Image size="16" resid="PivotIcon.16x16" />
+                    <bt:Image size="32" resid="PivotIcon.32x32" />
+                    <bt:Image size="80" resid="PivotIcon.80x80" />
                   </Icon>
                   <Action xsi:type="ExecuteFunction">
                     <FunctionName>ExplorePivotSource</FunctionName>
                   </Action>
                 </Control>
+                <Control xsi:type="Button" id="DependencyExplorer.FormulaMap">
+                  <Label resid="FormulaMap.ButtonLabel" />
+                  <Supertip>
+                    <Title resid="FormulaMap.ButtonLabel" />
+                    <Description resid="FormulaMap.Button.Desc" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="FormulaMapIcon.16x16" />
+                    <bt:Image size="32" resid="FormulaMapIcon.32x32" />
+                    <bt:Image size="80" resid="FormulaMapIcon.80x80" />
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction"><FunctionName>ToggleFormulaMap</FunctionName></Action>
+                </Control>
               </Group>
             </OfficeTab>
+            <CustomTab id="DependencyExplorer.Tab">
+              <Group id="DependencyExplorer.TabExploreGroup">
+                <Label resid="ExploreGroup.Label" />
+                <Icon>
+                  <bt:Image size="16" resid="Icon.16x16" />
+                  <bt:Image size="32" resid="Icon.32x32" />
+                  <bt:Image size="80" resid="Icon.80x80" />
+                </Icon>
+                <Control xsi:type="Button" id="DependencyExplorer.TabOpenTaskpane">
+                  <Label resid="DependencyExplorer.ButtonLabel" />
+                  <Supertip>
+                    <Title resid="DependencyExplorer.ButtonLabel" />
+                    <Description resid="Button.Desc" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="Icon.16x16" />
+                    <bt:Image size="32" resid="Icon.32x32" />
+                    <bt:Image size="80" resid="Icon.80x80" />
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>DependencyExplorer.Taskpane</TaskpaneId>
+                    <SourceLocation resid="Taskpane.Url" />
+                  </Action>
+                </Control>
+                <Control xsi:type="Button" id="DependencyExplorer.TabTracePrecedents">
+                  <Label resid="TracePrecedents.ButtonLabel" />
+                  <Supertip>
+                    <Title resid="TracePrecedents.ButtonLabel" />
+                    <Description resid="TracePrecedents.Button.Desc" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="PrecedentsIcon.16x16" />
+                    <bt:Image size="32" resid="PrecedentsIcon.32x32" />
+                    <bt:Image size="80" resid="PrecedentsIcon.80x80" />
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction"><FunctionName>TracePrecedents</FunctionName></Action>
+                </Control>
+                <Control xsi:type="Button" id="DependencyExplorer.TabTraceDependents">
+                  <Label resid="TraceDependents.ButtonLabel" />
+                  <Supertip>
+                    <Title resid="TraceDependents.ButtonLabel" />
+                    <Description resid="TraceDependents.Button.Desc" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="DependentsIcon.16x16" />
+                    <bt:Image size="32" resid="DependentsIcon.32x32" />
+                    <bt:Image size="80" resid="DependentsIcon.80x80" />
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction"><FunctionName>TraceDependents</FunctionName></Action>
+                </Control>
+              </Group>
+              <Group id="DependencyExplorer.TabMapGroup">
+                <Label resid="MapGroup.Label" />
+                <Icon>
+                  <bt:Image size="16" resid="FormulaMapIcon.16x16" />
+                  <bt:Image size="32" resid="FormulaMapIcon.32x32" />
+                  <bt:Image size="80" resid="FormulaMapIcon.80x80" />
+                </Icon>
+                <Control xsi:type="Button" id="DependencyExplorer.TabFormulaMap">
+                  <Label resid="FormulaMap.ButtonLabel" />
+                  <Supertip>
+                    <Title resid="FormulaMap.ButtonLabel" />
+                    <Description resid="FormulaMap.Button.Desc" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="FormulaMapIcon.16x16" />
+                    <bt:Image size="32" resid="FormulaMapIcon.32x32" />
+                    <bt:Image size="80" resid="FormulaMapIcon.80x80" />
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction"><FunctionName>ToggleFormulaMap</FunctionName></Action>
+                </Control>
+              </Group>
+              <Group id="DependencyExplorer.TabToolsGroup">
+                <Label resid="ToolsGroup.Label" />
+                <Icon>
+                  <bt:Image size="16" resid="PivotIcon.16x16" />
+                  <bt:Image size="32" resid="PivotIcon.32x32" />
+                  <bt:Image size="80" resid="PivotIcon.80x80" />
+                </Icon>
+                <Control xsi:type="Button" id="DependencyExplorer.TabPivotSource">
+                  <Label resid="PivotSource.ButtonLabel" />
+                  <Supertip>
+                    <Title resid="PivotSource.ButtonLabel" />
+                    <Description resid="PivotSource.Button.Desc" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="PivotIcon.16x16" />
+                    <bt:Image size="32" resid="PivotIcon.32x32" />
+                    <bt:Image size="80" resid="PivotIcon.80x80" />
+                  </Icon>
+                  <Action xsi:type="ExecuteFunction"><FunctionName>ExplorePivotSource</FunctionName></Action>
+                </Control>
+              </Group>
+              <Label resid="DependencyExplorer.TabLabel" />
+            </CustomTab>
           </ExtensionPoint>
         </DesktopFormFactor>
       </Host>
@@ -124,6 +232,18 @@
         <bt:Image id="Icon.16x16" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/icon-16.png" />
         <bt:Image id="Icon.32x32" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/icon-32.png" />
         <bt:Image id="Icon.80x80" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/icon-80.png" />
+        <bt:Image id="PrecedentsIcon.16x16" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/precedents-16.png" />
+        <bt:Image id="PrecedentsIcon.32x32" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/precedents-32.png" />
+        <bt:Image id="PrecedentsIcon.80x80" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/precedents-80.png" />
+        <bt:Image id="DependentsIcon.16x16" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/dependents-16.png" />
+        <bt:Image id="DependentsIcon.32x32" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/dependents-32.png" />
+        <bt:Image id="DependentsIcon.80x80" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/dependents-80.png" />
+        <bt:Image id="FormulaMapIcon.16x16" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/formula-map-16.png" />
+        <bt:Image id="FormulaMapIcon.32x32" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/formula-map-32.png" />
+        <bt:Image id="FormulaMapIcon.80x80" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/formula-map-80.png" />
+        <bt:Image id="PivotIcon.16x16" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/pivot-16.png" />
+        <bt:Image id="PivotIcon.32x32" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/pivot-32.png" />
+        <bt:Image id="PivotIcon.80x80" DefaultValue="https://oandres95.github.io/excel-dependency-addin/assets/pivot-80.png" />
       </bt:Images>
       <bt:Urls>
         <bt:Url id="Taskpane.Url" DefaultValue="https://oandres95.github.io/excel-dependency-addin/taskpane.html" />
@@ -138,6 +258,10 @@
         <bt:String id="TracePrecedents.ButtonLabel" DefaultValue="Precedents" />
         <bt:String id="TraceDependents.ButtonLabel" DefaultValue="Dependents" />
         <bt:String id="PivotSource.ButtonLabel" DefaultValue="Pivot Source" />
+        <bt:String id="FormulaMap.ButtonLabel" DefaultValue="Formula Map" />
+        <bt:String id="ExploreGroup.Label" DefaultValue="Explore" />
+        <bt:String id="MapGroup.Label" DefaultValue="Map" />
+        <bt:String id="ToolsGroup.Label" DefaultValue="Tools" />
       </bt:ShortStrings>
       <bt:LongStrings>
         <bt:String id="GetStarted.Description" DefaultValue="Analyze Excel formula precedents and dependents locally." />
@@ -145,6 +269,7 @@
         <bt:String id="TracePrecedents.Button.Desc" DefaultValue="Explore precedents for the selected cell." />
         <bt:String id="TraceDependents.Button.Desc" DefaultValue="Explore dependents for the selected cell." />
         <bt:String id="PivotSource.Button.Desc" DefaultValue="Explore the source behind the selected PivotTable." />
+        <bt:String id="FormulaMap.Button.Desc" DefaultValue="Color every cell by type: input, formula, sheet link, external link, text, error. Toggle again to restore." />
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>

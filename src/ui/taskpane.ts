@@ -2,6 +2,7 @@ import { DependencyAnalysisEngine, resolveLookupFunctionResult } from "../depend
 import { ExcelFormulaParser, parseFormulaExpression } from "../formula-parser";
 import { OfficeWorkbookProvider, SampleWorkbookProvider } from "../office";
 import { resolvePivotSource, type PivotQuerySummary, type PivotSourceResolution, type PivotTableSourceTable } from "../pivot-source";
+import { buildFormulaMapPlan, FORMULA_MAP_CATEGORIES, type FormulaMapPlan } from "../formula-map";
 import {
   expandRangeToCells,
   isAddressInRange,
@@ -26,6 +27,9 @@ import "./styles.css";
 const TRACE_PRECEDENTS_ACTION = "TracePrecedents";
 const TRACE_DEPENDENTS_ACTION = "TraceDependents";
 const EXPLORE_PIVOT_SOURCE_ACTION = "ExplorePivotSource";
+const TOGGLE_FORMULA_MAP_ACTION = "ToggleFormulaMap";
+const FORMULA_MAP_SETTINGS_KEY = "dependencyExplorer.formulaMapOriginals";
+const FORMULA_MAP_MAX_CELLS = 20_000;
 const DEFAULT_PRECEDENTS_SHORTCUT = "Ctrl+W";
 const DEFAULT_DEPENDENTS_SHORTCUT = "Ctrl+Shift+W";
 const DEFAULT_PIVOT_SOURCE_SHORTCUT = "";
@@ -158,6 +162,8 @@ class TaskpaneApp {
   private highlightClearRetryTimer = 0;
   private highlightClearAttempts = 0;
   private suppressSelectionClearUntil = 0;
+  private formulaMapOn = false;
+  private formulaMapOriginals: Array<{ worksheet: string; address: string; fillColor: string | null }> = [];
   private providerName = "Sample";
 
   constructor(private readonly root: HTMLElement) {}
@@ -170,6 +176,7 @@ class TaskpaneApp {
     const provider = await this.createProvider();
     this.engine = new DependencyAnalysisEngine(provider, { maxRangeCells: 10_000 });
     await this.refreshSnapshot();
+    this.restoreFormulaMapState();
     await this.registerSelectionWatcher();
     await this.ensureDefaultShortcuts();
     await this.loadShortcuts();
@@ -221,7 +228,10 @@ class TaskpaneApp {
           <button id="graphButton" class="secondary-button">Full Graph</button>
           <button id="navigatorButton" class="secondary-button" disabled>Navigator</button>
           <button id="exportButton" class="secondary-button" disabled>Export JSON</button>
+          <button id="formulaMapButton" class="secondary-button" aria-pressed="false">Formula Map: Off</button>
         </section>
+
+        <section id="formulaMapLegend" class="formula-map-legend" hidden></section>
 
         <section class="shortcut-band" aria-label="Keyboard shortcuts">
           <div class="section-heading">
@@ -263,6 +273,7 @@ class TaskpaneApp {
     this.getElement("graphButton").addEventListener("click", () => void this.run("graph"));
     this.getElement("navigatorButton").addEventListener("click", () => void this.openNavigator());
     this.getElement("exportButton").addEventListener("click", () => this.exportGraph());
+    this.getElement("formulaMapButton").addEventListener("click", () => void this.toggleFormulaMap());
     this.getElement("saveShortcutsButton").addEventListener("click", () => void this.saveShortcuts());
     this.getElement("resetShortcutsButton").addEventListener("click", () => void this.resetShortcuts());
     this.results.addEventListener("click", (event) => void this.handleResultClick(event));
@@ -404,6 +415,166 @@ class TaskpaneApp {
       this.setStatus(errorToMessage(error), true);
     } finally {
       this.disableActions(false);
+    }
+  }
+
+
+  async toggleFormulaMap(): Promise<void> {
+    if (!(await isExcelHost())) {
+      this.setStatus("Formula Map is available in Excel.", true);
+      return;
+    }
+    if (!this.engine) {
+      return;
+    }
+
+    this.disableActions(true);
+    try {
+      if (this.formulaMapOn) {
+        await this.paintFormulaMapOff();
+        this.formulaMapOn = false;
+        this.renderFormulaMapLegend(null);
+        this.setStatus("Formula Map off. Original fills restored.");
+      } else {
+        await this.clearHighlight();
+        this.setStatus("Building Formula Map...");
+        const snapshot = await this.engine.refreshSnapshot();
+        const plan = buildFormulaMapPlan(snapshot);
+        if (plan.total === 0) {
+          this.setStatus("No cells to map in this workbook.", true);
+          return;
+        }
+        if (plan.total > FORMULA_MAP_MAX_CELLS) {
+          this.setStatus(
+            `Formula Map skipped: ${plan.total.toLocaleString()} cells exceeds the ${FORMULA_MAP_MAX_CELLS.toLocaleString()} cell safety limit.`,
+            true
+          );
+          return;
+        }
+        await this.paintFormulaMapOn(plan);
+        this.formulaMapOn = true;
+        this.renderFormulaMapLegend(plan);
+        this.setStatus(`Formula Map on: ${plan.total.toLocaleString()} cells colored. Toggle off to restore.`);
+      }
+      this.syncFormulaMapButton();
+    } catch (error) {
+      this.setStatus(errorToMessage(error), true);
+    } finally {
+      this.disableActions(false);
+    }
+  }
+
+  private async paintFormulaMapOn(plan: FormulaMapPlan): Promise<void> {
+    const originals: Array<{ worksheet: string; address: string; fillColor: string | null }> = [];
+    const batchSize = 400;
+    for (let start = 0; start < plan.cells.length; start += batchSize) {
+      const batch = plan.cells.slice(start, start + batchSize);
+      await Excel.run(async (context) => {
+        const ranges = batch.map((cell) => {
+          const range = context.workbook.worksheets.getItem(cell.worksheet).getRange(cell.address);
+          range.format.fill.load("color");
+          return { cell, range };
+        });
+        await context.sync();
+        for (const { cell, range } of ranges) {
+          originals.push({
+            worksheet: cell.worksheet,
+            address: cell.address,
+            fillColor: range.format.fill.color || null
+          });
+          range.format.fill.color = cell.color;
+        }
+        await context.sync();
+      });
+    }
+    this.formulaMapOriginals = originals;
+    this.saveFormulaMapState();
+  }
+
+  private async paintFormulaMapOff(): Promise<void> {
+    const originals = this.formulaMapOriginals;
+    const batchSize = 400;
+    for (let start = 0; start < originals.length; start += batchSize) {
+      const batch = originals.slice(start, start + batchSize);
+      await Excel.run(async (context) => {
+        for (const original of batch) {
+          const range = context.workbook.worksheets.getItem(original.worksheet).getRange(original.address);
+          if (original.fillColor) {
+            range.format.fill.color = original.fillColor;
+          } else {
+            range.format.fill.clear();
+          }
+        }
+        await context.sync();
+      });
+    }
+    this.formulaMapOriginals = [];
+    this.saveFormulaMapState();
+  }
+
+  private renderFormulaMapLegend(plan: FormulaMapPlan | null): void {
+    const legend = this.getElement("formulaMapLegend");
+    if (!plan) {
+      legend.hidden = true;
+      legend.innerHTML = "";
+      return;
+    }
+    legend.hidden = false;
+    legend.innerHTML = `
+      <div class="section-heading"><h2>Formula Map</h2></div>
+      <ul class="formula-map-legend-list">
+        ${FORMULA_MAP_CATEGORIES.map(
+          (meta) => `
+          <li title="${escapeHtml(meta.description)}">
+            <span class="formula-map-swatch" style="background:${meta.color}"></span>
+            <span class="formula-map-legend-label">${escapeHtml(meta.label)}</span>
+            <span class="formula-map-legend-count">${plan.counts[meta.category].toLocaleString()}</span>
+          </li>`
+        ).join("")}
+      </ul>`;
+  }
+
+  private syncFormulaMapButton(): void {
+    const button = this.getElement("formulaMapButton") as HTMLButtonElement;
+    button.textContent = this.formulaMapOn ? "Formula Map: On" : "Formula Map: Off";
+    button.setAttribute("aria-pressed", String(this.formulaMapOn));
+    button.classList.toggle("primary-button", this.formulaMapOn);
+    button.classList.toggle("secondary-button", !this.formulaMapOn);
+  }
+
+  private saveFormulaMapState(): void {
+    try {
+      const settings = Office.context.document.settings;
+      if (this.formulaMapOriginals.length > 0) {
+        settings.set(FORMULA_MAP_SETTINGS_KEY, JSON.stringify(this.formulaMapOriginals));
+      } else {
+        settings.remove(FORMULA_MAP_SETTINGS_KEY);
+      }
+      settings.saveAsync();
+    } catch (error) {
+      console.warn("Could not persist Formula Map state.", error);
+    }
+  }
+
+  private restoreFormulaMapState(): void {
+    try {
+      const raw = Office.context.document.settings.get(FORMULA_MAP_SETTINGS_KEY) as string | null;
+      if (!raw) {
+        return;
+      }
+      const originals = JSON.parse(raw) as Array<{
+        worksheet: string;
+        address: string;
+        fillColor: string | null;
+      }>;
+      if (Array.isArray(originals) && originals.length > 0) {
+        this.formulaMapOriginals = originals;
+        this.formulaMapOn = true;
+        this.syncFormulaMapButton();
+        this.setStatus("Formula Map is still on from a previous session. Toggle off to restore original fills.");
+      }
+    } catch (error) {
+      console.warn("Could not restore Formula Map state.", error);
     }
   }
 
@@ -982,7 +1153,8 @@ class TaskpaneApp {
       "precedentsButton",
       "dependentsButton",
       "pivotSourceButton",
-      "graphButton"
+      "graphButton",
+      "formulaMapButton"
     ]) {
       (this.getElement(id) as HTMLButtonElement).disabled = disabled;
     }
@@ -2354,6 +2526,7 @@ function registerOfficeActions(): void {
     associateOfficeAction(actions, TRACE_PRECEDENTS_ACTION, (event) => runTraceShortcut("precedents", event));
     associateOfficeAction(actions, TRACE_DEPENDENTS_ACTION, (event) => runTraceShortcut("dependents", event));
     associateOfficeAction(actions, EXPLORE_PIVOT_SOURCE_ACTION, (event) => runPivotSourceShortcut(event));
+    associateOfficeAction(actions, TOGGLE_FORMULA_MAP_ACTION, (event) => runFormulaMapShortcut(event));
   });
 }
 
@@ -2366,6 +2539,20 @@ function associateOfficeAction(
     actions.associate?.(actionId, actionFunction);
   } catch (error) {
     console.warn(`Unable to register Office action ${actionId}.`, error);
+  }
+}
+
+async function runFormulaMapShortcut(event?: OfficeActionEvent): Promise<void | string> {
+  try {
+    await showTaskpaneIfAvailable();
+    const app = await appReady;
+    await app.toggleFormulaMap();
+    return undefined;
+  } catch (error) {
+    console.error(error);
+    return errorToMessage(error);
+  } finally {
+    completeOfficeAction(event);
   }
 }
 
