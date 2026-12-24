@@ -891,6 +891,26 @@ class TaskpaneApp {
     }, 250 * this.highlightClearAttempts);
   }
 
+  private async focusGrid(): Promise<void> {
+    // Return keyboard focus to the worksheet after the navigator
+    // closes, so arrow keys move the selection instead of staying
+    // trapped in the task pane.
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    if (!(await isExcelHost())) {
+      return;
+    }
+
+    try {
+      await Excel.run(async (context) => {
+        const cell = context.workbook.getSelectedRange();
+        cell.select();
+        await context.sync();
+      });
+    } catch (error) {
+      console.warn("Could not return focus to the grid.", error);
+    }
+  }
+
   private async openNavigator(): Promise<void> {
     if (!this.lastNavigatorPayload) {
       return;
@@ -935,7 +955,7 @@ class TaskpaneApp {
           });
           this.navigatorDialog.addEventHandler(Office.EventType.DialogEventReceived, () => {
             this.navigatorDialog = null;
-            void this.clearHighlight();
+            void this.clearHighlight().then(() => this.focusGrid());
           });
           resolve();
         }
@@ -972,6 +992,7 @@ class TaskpaneApp {
       await this.clearHighlight();
       this.navigatorDialog?.close();
       this.navigatorDialog = null;
+      await this.focusGrid();
       return;
     }
 
