@@ -909,6 +909,15 @@ class TaskpaneApp {
     } catch (error) {
       console.warn("Could not return focus to the grid.", error);
     }
+
+    // Selecting the cell does not move keyboard focus out of the task
+    // pane on desktop Excel. Hiding the pane does; the next Ctrl+W
+    // reopens it via the companion's Open Explorer invocation.
+    try {
+      await Office.addin.hide();
+    } catch (error) {
+      console.warn("Could not hide task pane.", error);
+    }
   }
 
   private async openNavigator(): Promise<void> {
